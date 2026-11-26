@@ -1,0 +1,108 @@
+# Guia de contribuição para agentes — Norea
+
+Este repositório contém o Norea, um app React Native/Expo de Pomodoro minimalista. A prioridade é manter a experiência rápida, local, privada e simples.
+
+## Contexto do produto
+
+- O app não possui login nem servidor próprio.
+- Sessões concluídas são persistidas localmente em SQLite.
+- Preferências e o estado de um timer em andamento usam `expo-secure-store`.
+- O backup é manual, em JSON, e pode conter dados pessoais do usuário. Não envie, registre ou exponha esse conteúdo.
+- O Android tem controles de timer em notificação/tela bloqueada via Notifee.
+- O identificador Android de produção é `com.kaue.norea`. Não o altere depois de uma publicação na Play Store.
+
+## Estrutura relevante
+
+```text
+App.js                         Interface principal, timer, navegação e estado da aplicação
+index.js                       Entrada para ações da notificação em segundo plano
+src/services/lockScreenTimer.js Integração de notificação e tela bloqueada Android
+src/utils/date.js              Formatação e chaves de data; manter coberto por testes
+src/i18n/translations.js       Textos em pt, en e es
+src/theme/tokens.js            Tokens semânticos de cor, espaçamento e raio
+plugins/withNoreaPrivacy.js    Configuração nativa de privacidade Android
+app.json                       Configuração Expo, permissões e identificador Android
+eas.json                       Perfis EAS de preview e produção
+```
+
+## Regras de implementação
+
+1. Preserve a filosofia local-first: nenhuma mudança deve depender de rede para timer, histórico, backup ou configurações.
+2. Use apenas tokens de `src/theme/tokens.js` para novas cores, espaçamentos e raios. Adicione tokens semânticos em vez de valores soltos repetidos.
+3. Toda nova string visível deve ser adicionada aos três idiomas (`pt`, `en`, `es`) em `src/i18n/translations.js`.
+4. Preserve áreas seguras e a barra de navegação flutuante. Elementos interativos não devem ficar atrás de notch, barra do sistema ou navegação Android.
+5. Não atualize o histórico, SQLite ou telas inativas a cada segundo do cronômetro. Prefira estado derivado, `memo`/`useMemo` e componentes isolados quando necessário.
+6. Não grave em SecureStore a cada tick. Persista apenas transições relevantes (início, pausa, retomada, finalização) e recupere o tempo pelo timestamp.
+7. Chaves de `expo-secure-store` só podem ter letras, números, `.`, `-` e `_`; nunca use `@`, espaços, barras ou chaves vazias.
+8. Ao alterar ações de tela bloqueada, valide os três fluxos: pausar, continuar e finalizar. Finalizar deve abrir o app e salvar corretamente a sessão.
+9. Backups importados são entrada não confiável: valide formato, tipos, limites e versões antes de escrever no armazenamento local.
+10. Não adicione credenciais, chaves, arquivos `.keystore`, `.jks` ou contas de serviço ao repositório. Eles já são ignorados pelo Git.
+
+## Estilo e formatação
+
+- JavaScript com aspas simples, vírgula final e largura de 100 colunas, conforme `.prettierrc.json`.
+- Use componentes funcionais e hooks React.
+- Evite dependências novas sem necessidade clara; elas aumentam tamanho de bundle e risco de manutenção.
+- Evite mudanças manuais em `android/`: ele é gerado pelo Expo Prebuild e ignorado. Prefira `app.json` ou um config plugin em `plugins/`.
+- Não altere `package-lock.json` manualmente; use `npm install` ao modificar dependências.
+
+## Testes
+
+Adicione ou atualize testes em `src/**/*.test.js` sempre que mudar regras de negócio, formatação, traduções ou tokens. Para componentes novos, use `@testing-library/react-native`.
+
+Execute antes de concluir qualquer mudança:
+
+```bash
+npm run format:check
+npm run lint
+npm test
+npm run check
+```
+
+Para a validação completa (preferida):
+
+```bash
+npm run quality
+npm run check
+```
+
+`npm run quality` executa Prettier, ESLint sem avisos e testes Jest com cobertura. Não reduza regras de lint nem ignore testes para mascarar falhas; corrija a causa.
+
+## Execução local
+
+```bash
+npm install
+npm start       # Android local / emulador
+npm run device  # Dispositivo Android conectado
+npm run dev     # Expo Go no Android
+```
+
+Para investigar desempenho de abertura em um aparelho conectado:
+
+```bash
+npm run perf:launch:android
+```
+
+Consulte `PERFORMANCE.md` para o roteiro de medição em build de produção.
+
+## Build e publicação Android
+
+Antes de publicar, consulte `PLAYSTORE.md`. Os comandos disponíveis são:
+
+```bash
+npm run build:preview # APK interno pelo EAS
+npm run build:play    # AAB de produção para a Play Store
+npm run submit:play   # Envio para a faixa interna configurada
+```
+
+Não execute builds de produção ou submissões à Play Store sem solicitação explícita do responsável pelo projeto. Antes de uma release, atualize a versão quando necessário, execute a validação completa e faça um teste manual em aparelho físico, incluindo o timer na tela bloqueada, importação/exportação e modo escuro.
+
+## Checklist de entrega
+
+- [ ] Textos traduzidos para pt, en e es.
+- [ ] UI usa tokens semânticos e respeita áreas seguras.
+- [ ] Persistência continua funcional após fechar e reabrir o app.
+- [ ] Timer não causa redesenhos desnecessários em Progresso e Perfil.
+- [ ] Testes atualizados e `npm run quality` aprovado.
+- [ ] `npm run check` aprovado.
+- [ ] Documentação atualizada quando comportamento, permissões, backup ou publicação forem alterados.

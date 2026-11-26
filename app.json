@@ -1,0 +1,49 @@
+{
+  "expo": {
+    "name": "Norea",
+    "slug": "norea",
+    "description": "Pomodoro minimalista para acompanhar seu tempo de estudo.",
+    "version": "1.0.0",
+    "runtimeVersion": {
+      "policy": "appVersion"
+    },
+    "orientation": "portrait",
+    "userInterfaceStyle": "automatic",
+    "icon": "./assets/icon.png",
+    "scheme": "norea",
+    "android": {
+      "package": "com.kaue.norea",
+      "permissions": [
+        "android.permission.VIBRATE",
+        "android.permission.READ_EXTERNAL_STORAGE",
+        "android.permission.WRITE_EXTERNAL_STORAGE",
+        "android.permission.INTERNET"
+      ],
+      "blockedPermissions": [
+        "android.permission.READ_EXTERNAL_STORAGE",
+        "android.permission.WRITE_EXTERNAL_STORAGE",
+        "android.permission.SYSTEM_ALERT_WINDOW"
+      ],
+      "adaptiveIcon": {
+        "foregroundImage": "./assets/adaptive-icon.png",
+        "backgroundColor": "#4F46E5"
+      }
+    },
+    "plugins": [
+      "expo-status-bar",
+      "expo-font",
+      "expo-sharing",
+      "expo-document-picker",
+      "expo-file-system",
+      "expo-sqlite",
+      "expo-secure-store",
+      "./plugins/withNoreaPrivacy"
+    ],
+    "extra": {
+      "eas": {
+        "projectId": "686fd272-48e6-4152-8e9c-7e33fed40c4e"
+      }
+    },
+    "owner": "kauehenrick"
+  }
+}

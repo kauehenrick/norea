@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 180" role="img" aria-labelledby="title">
+  <title>Norea logo for dark surfaces</title>
+  <rect x="8" y="12" width="156" height="156" rx="42" fill="#A7A1FF"/>
+  <path d="M54 132V48L118 132V48" fill="none" stroke="#1D202A" stroke-linecap="round" stroke-linejoin="round" stroke-width="16"/>
+  <text x="204" y="123" fill="#F4F6FC" font-family="Manrope, Arial, sans-serif" font-size="94" font-weight="600" letter-spacing="-4">norea</text>
+</svg>

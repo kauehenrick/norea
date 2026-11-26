@@ -1,0 +1,63 @@
+{
+  "name": "norea",
+  "version": "1.0.0",
+  "main": "index.js",
+  "scripts": {
+    "start": "expo run:android",
+    "android": "expo run:android",
+    "ios": "expo run:ios",
+    "device": "expo run:android --device",
+    "dev": "expo start --android",
+    "web": "expo start --web",
+    "check": "npx expo-doctor",
+    "lint": "eslint . --max-warnings=0",
+    "lint:fix": "npm run lint -- --fix",
+    "format": "prettier . --write --ignore-unknown",
+    "format:check": "prettier . --check --ignore-unknown",
+    "test": "jest --runInBand",
+    "test:watch": "jest --watch",
+    "test:coverage": "jest --runInBand --coverage",
+    "quality": "npm run format:check && npm run lint && npm run test:coverage",
+    "build:preview": "npx eas-cli@latest build --platform android --profile preview",
+    "build:play": "npx eas-cli@latest build --platform android --profile production",
+    "submit:play": "npx eas-cli@latest submit --platform android --profile production",
+    "perf:launch:android": "adb shell am force-stop com.kaue.norea && adb shell am start -W -n com.kaue.norea/.MainActivity"
+  },
+  "dependencies": {
+    "@expo-google-fonts/manrope": "^0.4.3",
+    "@notifee/react-native": "^9.1.8",
+    "@react-native-async-storage/async-storage": "2.2.0",
+    "expo": "~58.1.0",
+    "expo-document-picker": "~58.0.5",
+    "expo-file-system": "~58.0.15",
+    "expo-font": "~58.0.12",
+    "expo-secure-store": "~58.0.3",
+    "expo-sharing": "~58.0.24",
+    "expo-sqlite": "~58.0.18",
+    "expo-status-bar": "~58.0.5",
+    "expo-system-ui": "~58.0.7",
+    "react": "19.3.0",
+    "react-native": "0.88.1",
+    "react-native-safe-area-context": "~5.11.1"
+  },
+  "private": true,
+  "expo": {
+    "doctor": {
+      "reactNativeDirectoryCheck": {
+        "exclude": [
+          "@notifee/react-native"
+        ]
+      }
+    }
+  },
+  "devDependencies": {
+    "@testing-library/react-native": "^14.1.0",
+    "eslint": "^9.39.5",
+    "eslint-config-expo": "^58.0.4",
+    "eslint-config-prettier": "^10.1.8",
+    "eslint-plugin-prettier": "^5.5.7",
+    "jest": "^30.5.2",
+    "jest-expo": "^58.0.16",
+    "prettier": "^3.10.1"
+  }
+}
