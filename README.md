@@ -100,12 +100,6 @@ O [guia de arquitetura](docs/ARCHITECTURE.md) descreve os limites de dados, índ
 
 Contribuições são bem-vindas. Leia [CONTRIBUTING.md](CONTRIBUTING.md) antes de abrir uma issue ou pull request. Para relatar uma vulnerabilidade, siga [SECURITY.md](SECURITY.md) e não publique dados de backup, tokens ou chaves em uma issue.
 
-## Publicação Android
-
-Os passos de release e a separação entre APK de teste e AAB da Play Store estão em [PLAYSTORE.md](PLAYSTORE.md). Não inclua certificados, contas de serviço ou credenciais no repositório.
-
-Os builds locais usam `com.kaue.norea.dev`, enquanto APKs EAS e a versão da Play Store usam `com.kaue.norea`. Assim, as duas versões podem coexistir no mesmo aparelho sem conflito de assinatura.
-
 ## Licença
 
 Distribuído sob a [Licença MIT](LICENSE).
