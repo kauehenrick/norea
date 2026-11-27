@@ -50,6 +50,7 @@ import {
   sessionLabel,
 } from './src/utils/date';
 import { parsePomodoroMinutes } from './src/utils/duration';
+import { getDeviceLanguage } from './src/utils/language';
 import { getPeriodBounds, toSafeSeconds } from './src/utils/period';
 import { isTimerMode, nextBreakMode, TIMER_MODES } from './src/utils/pomodoro';
 import { getStudyStreakFromDays } from './src/utils/streak';
@@ -804,7 +805,9 @@ function AppContent() {
         AsyncStorage.getItem(LEGACY_SETTINGS_KEY),
         SecureStore.getItemAsync(TIMER_KEY),
       ]);
+      const hasStoredSettings = Boolean(encryptedSettings || legacySettings);
       const settings = sanitizeSettings(parseJson(encryptedSettings || legacySettings, {}));
+      if (!hasStoredSettings) settings.language = getDeviceLanguage();
       const database = await getDatabase();
       await database.execAsync(
         'CREATE TABLE IF NOT EXISTS sessions (id TEXT PRIMARY KEY NOT NULL, task TEXT NOT NULL, duration INTEGER NOT NULL, completed_at TEXT NOT NULL, study_day TEXT NOT NULL, short_breaks INTEGER NOT NULL DEFAULT 0, long_breaks INTEGER NOT NULL DEFAULT 0); CREATE INDEX IF NOT EXISTS completed_at_index ON sessions(completed_at); CREATE INDEX IF NOT EXISTS study_day_index ON sessions(study_day);',
@@ -843,6 +846,8 @@ function AppContent() {
         await SecureStore.setItemAsync(SETTINGS_KEY, JSON.stringify(settings));
         await AsyncStorage.removeItem(LEGACY_SETTINGS_KEY);
       }
+      if (!hasStoredSettings)
+        await SecureStore.setItemAsync(SETTINGS_KEY, JSON.stringify(settings));
       const activeTimer = parseJson(savedTimer, null);
       if (
         activeTimer &&
