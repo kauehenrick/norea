@@ -18,17 +18,18 @@ async function ensureChannel() {
   });
 }
 
-export async function showLockScreenTimer({ remaining, status, task }) {
+export async function showLockScreenTimer({ remaining, status, task, timerMode = 'focus' }) {
   if (Platform.OS !== 'android') return;
   const permission = await notifee.requestPermission();
   if (permission.authorizationStatus < 1) return;
   const channelId = await ensureChannel();
   const isRunning = status === 'running';
-  const title = task?.trim() || 'Norea';
+  const isBreak = timerMode !== 'focus';
+  const title = isBreak ? 'Norea · Pausa' : task?.trim() || 'Norea';
   await notifee.displayNotification({
     id: NOTIFICATION_ID,
     title,
-    body: isRunning ? 'Foco em andamento' : 'Sessão pausada',
+    body: isRunning ? (isBreak ? 'Pausa em andamento' : 'Foco em andamento') : 'Sessão pausada',
     android: {
       channelId,
       ongoing: true,
@@ -56,11 +57,26 @@ export async function hideLockScreenTimer() {
   await notifee.cancelNotification(NOTIFICATION_ID);
 }
 
-export async function saveLockScreenTimer({ remaining, status, task, focusMinutes }) {
+export async function saveLockScreenTimer({
+  remaining,
+  status,
+  task,
+  focusMinutes,
+  timerMode = 'focus',
+  completedFocusCount = 0,
+}) {
   if (Platform.OS !== 'android' || status === 'idle') return;
   await AsyncStorage.setItem(
     STATE_KEY,
-    JSON.stringify({ remaining, status, task: task || '', focusMinutes, savedAt: Date.now() }),
+    JSON.stringify({
+      remaining,
+      status,
+      task: task || '',
+      focusMinutes,
+      timerMode,
+      completedFocusCount,
+      savedAt: Date.now(),
+    }),
   );
 }
 

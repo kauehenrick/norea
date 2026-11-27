@@ -6,6 +6,10 @@
   "build": {
     "preview": {
       "distribution": "internal",
+      "env": {
+        "ORG_GRADLE_PROJECT_reactNativeArchitectures": "arm64-v8a",
+        "NOREA_APP_VARIANT": "production"
+      },
       "android": {
         "buildType": "apk"
       }
@@ -13,6 +17,9 @@
     "production": {
       "autoIncrement": true,
       "distribution": "store",
+      "env": {
+        "NOREA_APP_VARIANT": "production"
+      },
       "android": {
         "buildType": "app-bundle"
       }

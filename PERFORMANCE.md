@@ -16,3 +16,11 @@ Faça medições em uma build de produção ou preview instalada em um aparelho 
 - Memória estabiliza depois de navegar repetidamente entre as três telas.
 - Exclusão individual não regrava todo o histórico.
 - Backup e restauração continuam funcionando sem acesso à rede.
+- O SecureStore não recebe gravações a cada segundo: o timer é recuperado pelo timestamp salvo nas transições de estado.
+
+# Histórico local em escala
+
+- As durações são persistidas como segundos inteiros e os totais usam `SUM` no SQLite, evitando arredondamento acumulado no JavaScript.
+- As consultas de dia e mês usam um intervalo semiaberto (`início <= sessão < próximo período`) sobre o índice de data, inclusive em mudanças de horário de verão.
+- A lista de histórico carrega 100 sessões por vez. Totais, quantidade de sessões e sequência não dependem de todos os itens renderizados.
+- O campo de dia local indexado é usado para calcular a sequência sem varrer cada sessão individualmente.

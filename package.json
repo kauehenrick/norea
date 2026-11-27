@@ -1,6 +1,6 @@
 {
   "name": "norea",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "main": "index.js",
   "scripts": {
     "start": "expo run:android",
@@ -18,13 +18,15 @@
     "test:watch": "jest --watch",
     "test:coverage": "jest --runInBand --coverage",
     "quality": "npm run format:check && npm run lint && npm run test:coverage",
+    "build:apk": "npx eas-cli@latest build --platform android --profile preview",
     "build:preview": "npx eas-cli@latest build --platform android --profile preview",
     "build:play": "npx eas-cli@latest build --platform android --profile production",
     "submit:play": "npx eas-cli@latest submit --platform android --profile production",
-    "perf:launch:android": "adb shell am force-stop com.kaue.norea && adb shell am start -W -n com.kaue.norea/.MainActivity"
+    "perf:launch:android": "adb shell am force-stop com.kaue.norea.dev && adb shell am start -W -n com.kaue.norea.dev/.MainActivity"
   },
   "dependencies": {
     "@expo-google-fonts/manrope": "^0.4.3",
+    "@expo/vector-icons": "^15.1.1",
     "@notifee/react-native": "^9.1.8",
     "@react-native-async-storage/async-storage": "2.2.0",
     "expo": "~58.1.0",
@@ -38,7 +40,8 @@
     "expo-system-ui": "~58.0.7",
     "react": "19.3.0",
     "react-native": "0.88.1",
-    "react-native-safe-area-context": "~5.11.1"
+    "react-native-safe-area-context": "~5.11.1",
+    "react-native-view-shot": "6.1.1"
   },
   "private": true,
   "expo": {

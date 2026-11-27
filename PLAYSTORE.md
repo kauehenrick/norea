@@ -1,6 +1,6 @@
 # Publicação na Google Play
 
-O projeto está configurado para publicar o package `com.kaue.norea` como Android App Bundle (`.aab`). Esse identificador é permanente após o primeiro envio: confirme que ele está disponível no Play Console antes de criar o app.
+O projeto está configurado para publicar o package `com.kaue.norea` como Android App Bundle (`.aab`). Esse identificador é permanente após o primeiro envio: confirme que ele está disponível no Play Console antes de criar o app. Builds locais usam `com.kaue.norea.dev`, portanto não entram em conflito com o APK de distribuição assinado pelo EAS.
 
 ## Primeiro envio
 
@@ -11,7 +11,7 @@ O projeto está configurado para publicar o package `com.kaue.norea` como Androi
    npx eas-cli@latest login
    ```
 
-3. Vincule o projeto à conta Expo e deixe o EAS criar/guardar a chave de assinatura Android. Isto já foi feito para o projeto Expo `@kauehenrick/norea`.
+3. Vincule o projeto à conta Expo e deixe o EAS criar/guardar a chave de assinatura Android. Identificadores de projeto podem permanecer em `app.json`; eles não substituem chaves de acesso e não devem ser usados como segredo.
 
    ```bash
    npx eas-cli@latest build:configure

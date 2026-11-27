@@ -4,189 +4,108 @@
   <img src="assets/icon.png" width="112" alt="Ícone do Norea" />
 </p>
 
-<p align="center">
-  Um Pomodoro minimalista para estudar com atenção e acompanhar o tempo que realmente importa.
-</p>
+<p align="center">Pomodoro minimalista, local e privado para estudar com atenção.</p>
 
-<p align="center">
-  <strong>React Native</strong> · <strong>Expo</strong> · <strong>Android</strong>
-</p>
+<p align="center"><strong>React Native</strong> · <strong>Expo</strong> · <strong>Android</strong></p>
 
-## Sobre
+## Princípios
 
-Norea é um aplicativo de foco pessoal. Ele permite iniciar sessões Pomodoro, pausar, continuar e finalizar quando quiser — sem conta, anúncios ou coleta de dados em servidores.
-
-Todo o histórico fica no dispositivo. Quando quiser trocar de aparelho ou guardar uma cópia, a pessoa pode exportar e importar um backup JSON manualmente.
+- Local-first: histórico, preferências e timer funcionam sem rede.
+- Privado por padrão: não há login, analytics, anúncios ou servidor próprio.
+- Leve: o histórico é consultado por período no SQLite e renderizado em páginas.
+- Simples: foco, pausas e progresso com o mínimo de distrações.
 
 ## Recursos
 
-- Timer Pomodoro com iniciar, pausar, continuar e finalizar.
-- Tarefa opcional para cada sessão; sem nome, o registro fica como **Estudo**.
-- Contagem precisa de segundos, minutos e horas.
-- Histórico por dia ou mês, com remoção individual e limpeza do período selecionado.
-- Perfil com nome, modo escuro, idioma e configuração de ciclos.
-- Português, English e Español.
-- Durações configuráveis para foco, pausa curta e pausa longa.
-- Backup manual em JSON, com validação antes de restaurar.
-- Controles de foco na tela bloqueada do Android: pausar, continuar e finalizar.
-- Fluxo de primeiro acesso simples, sem cadastro.
-- Navegação inferior flutuante, com suporte a áreas seguras.
+- Timer de foco, pausa, continuação e finalização, com segundos.
+- Pausas curtas automáticas e pausa longa configurável a cada N focos.
+- Histórico por dia e mês, sequência de dias, resumo compartilhável e exclusão por período.
+- Backup manual em JSON, validado antes da restauração.
+- Perfil local, modo escuro e Português, English e Español.
+- Controles Android na notificação e tela bloqueada.
 
-## Privacidade e segurança
+## Privacidade
 
-Norea foi pensado para funcionar localmente:
+Os dados permanecem no dispositivo:
 
-- As sessões são guardadas em SQLite no dispositivo.
-- Preferências e o estado de uma sessão em andamento usam armazenamento criptografado do sistema.
-- O timer é recuperado depois de fechar ou interromper o app.
-- Backups são opcionais, manuais e limitados a arquivos JSON validados.
-- O Android bloqueia backup automático do sistema; o usuário controla quando exportar seus dados.
-- O app não possui login, rastreadores ou sincronização em servidor.
+| Dado                       | Armazenamento                      |
+| -------------------------- | ---------------------------------- |
+| Sessões concluídas         | SQLite local                       |
+| Preferências e timer ativo | Armazenamento seguro do sistema    |
+| Backup                     | Arquivo JSON exportado manualmente |
 
-> Um arquivo JSON exportado contém os registros escolhidos pelo usuário. Guarde-o em um local seguro e não compartilhe com pessoas desconhecidas.
+O app bloqueia backup automático do Android. Um backup exportado pode conter o nome e o histórico de estudo; compartilhe-o somente com serviços confiáveis. Leia a [política de privacidade](PRIVACY_POLICY.md).
 
-## Tecnologias
+## Começar
 
-- [Expo](https://expo.dev/) e React Native
-- SQLite com `expo-sqlite`
-- Armazenamento seguro com `expo-secure-store`
-- `expo-document-picker` e `expo-sharing` para backup
-- Manrope, carregada apenas nos pesos usados pela interface
-
-## Pré-requisitos
-
-- Node.js 20 ou superior
-- Android Studio com um emulador configurado, ou um celular Android com depuração USB ativada
-- JDK e Android SDK configurados para builds locais
-
-## Como executar
-
-Instale as dependências:
+Pré-requisitos: Node.js 20+, Android SDK/JDK e um emulador ou aparelho Android com depuração USB.
 
 ```bash
 npm install
-```
-
-### Emulador Android
-
-Com o emulador aberto:
-
-```bash
 npm start
 ```
 
-Ou:
-
-```bash
-npm run android
-```
-
-### Celular Android por USB
-
-Com a depuração USB habilitada:
+Para um aparelho conectado:
 
 ```bash
 npm run device
 ```
 
-### Expo Go
-
-Para desenvolvimento rápido com Expo Go:
+Para o Expo Go:
 
 ```bash
 npm run dev
 ```
 
-## Scripts
-
-| Comando                       | Uso                                                 |
-| ----------------------------- | --------------------------------------------------- |
-| `npm start`                   | Compila e abre no Android local.                    |
-| `npm run android`             | Executa o app Android nativo.                       |
-| `npm run device`              | Instala e abre em um aparelho Android conectado.    |
-| `npm run dev`                 | Inicia o Expo Go no Android.                        |
-| `npm run check`               | Valida a configuração Expo.                         |
-| `npm run lint`                | Executa o ESLint sem permitir avisos.               |
-| `npm run lint:fix`            | Corrige automaticamente problemas do ESLint.        |
-| `npm run format:check`        | Confere a formatação com Prettier.                  |
-| `npm run format`              | Formata arquivos compatíveis com Prettier.          |
-| `npm test`                    | Executa a suíte de testes unitários.                |
-| `npm run test:coverage`       | Executa os testes e gera cobertura em `coverage/`.  |
-| `npm run quality`             | Roda formatação, lint e testes com cobertura.       |
-| `npm run perf:launch:android` | Mede a abertura a frio do app instalado via ADB.    |
-| `npm run build:preview`       | Gera APK de teste pelo EAS.                         |
-| `npm run build:play`          | Gera Android App Bundle (`.aab`) para a Play Store. |
-| `npm run submit:play`         | Envia uma build EAS para o Play Console.            |
-
-## Estrutura do projeto
-
-```text
-.
-├── App.js                  # Interface, fluxo de timer e telas principais
-├── assets/
-│   ├── icon.png            # Ícone do aplicativo
-│   └── brand/              # Arquivos vetoriais da marca Norea
-├── plugins/
-│   └── withNoreaPrivacy.js # Configuração Android de privacidade
-├── src/
-│   ├── i18n/               # Traduções e idiomas
-│   └── theme/              # Tokens semânticos de cor, raio e espaçamento
-├── PERFORMANCE.md          # Roteiro de validação de performance
-├── PLAYSTORE.md            # Checklist de publicação Android
-├── app.json                # Configuração Expo
-└── eas.json                # Perfis de build e envio EAS
-```
-
-## Persistência de dados
-
-| Dado                          | Armazenamento                       |
-| ----------------------------- | ----------------------------------- |
-| Sessões concluídas            | SQLite local                        |
-| Tema, idioma, nome e durações | Armazenamento seguro do sistema     |
-| Sessão em andamento           | Armazenamento seguro do sistema     |
-| Backup exportado              | Arquivo JSON escolhido pelo usuário |
-
-O app migra automaticamente instalações antigas que usavam AsyncStorage para SQLite na primeira abertura.
-
-## Qualidade de código
-
-O projeto usa ESLint com a configuração oficial do Expo e Prettier integrado ao lint. Os testes unitários usam Jest com o preset `jest-expo` e Testing Library pronta para testes de componentes.
-
-Antes de abrir um pull request ou gerar uma build, rode:
+## Qualidade
 
 ```bash
 npm run quality
 npm run check
 ```
 
-Os testes atuais cobrem regras de formatação de datas, idiomas e tokens visuais. Novas regras de negócio devem receber testes junto à implementação.
+`quality` verifica formatação, lint e testes. Novas regras de negócio precisam de testes correspondentes.
 
-## Performance
+## Arquitetura
 
-O timer, Progresso e Perfil são componentes isolados para que o contador não redesenhe o histórico ou as configurações a cada segundo. A lista de sessões usa virtualização e renderiza apenas a janela visível.
+```text
+App.js                    telas, navegação e timer
+index.js                  ações da notificação em segundo plano
+src/
+  i18n/                   idiomas
+  services/               tela bloqueada e integração Android
+  theme/                  tokens visuais semânticos
+  utils/                  datas, duração, períodos e regras puras
+assets/brand/             marca Norea
+plugins/                  configuração nativa gerenciada pelo Expo
+scripts/                  geração de assets locais
+docs/                     documentação de arquitetura
+```
 
-Consulte [PERFORMANCE.md](PERFORMANCE.md) para o checklist de medição em aparelho físico e em build de produção.
+O [guia de arquitetura](docs/ARCHITECTURE.md) descreve os limites de dados, índices SQLite e decisões de performance. Consulte também [PERFORMANCE.md](PERFORMANCE.md).
 
-## Tela bloqueada (Android)
+## Scripts úteis
 
-Ao iniciar um foco, Norea mostra uma notificação persistente e pública na tela bloqueada. Ela exibe o cronômetro regressivo e disponibiliza **Pausar** ou **Continuar**, além de **Finalizar**. O botão Finalizar abre o app e conclui a sessão no histórico.
+| Comando              | Uso                                              |
+| -------------------- | ------------------------------------------------ |
+| `npm start`          | Compila e abre no Android local.                 |
+| `npm run device`     | Instala e abre em um aparelho Android conectado. |
+| `npm run dev`        | Inicia o Expo Go no Android.                     |
+| `npm run quality`    | Roda Prettier, ESLint e testes.                  |
+| `npm run check`      | Executa o Expo Doctor.                           |
+| `npm run build:apk`  | Gera APK ARM64 de teste pelo EAS.                |
+| `npm run build:play` | Gera AAB para a Play Store.                      |
 
-Na primeira sessão, o Android solicitará autorização para enviar notificações. Sem essa permissão, os controles da tela bloqueada não podem ser exibidos.
+## Contribuir
 
-## Publicação na Google Play
+Contribuições são bem-vindas. Leia [CONTRIBUTING.md](CONTRIBUTING.md) antes de abrir uma issue ou pull request. Para relatar uma vulnerabilidade, siga [SECURITY.md](SECURITY.md) e não publique dados de backup, tokens ou chaves em uma issue.
 
-O projeto está preparado para publicar o pacote Android `com.kaue.norea` através do Expo Application Services.
+## Publicação Android
 
-Antes do primeiro envio público, é necessário:
+Os passos de release e a separação entre APK de teste e AAB da Play Store estão em [PLAYSTORE.md](PLAYSTORE.md). Não inclua certificados, contas de serviço ou credenciais no repositório.
 
-1. Criar o aplicativo com esse mesmo identificador no Google Play Console.
-2. Completar ficha da loja, classificação de conteúdo, segurança de dados e política de privacidade.
-3. Criar uma conta de serviço do Google e conectá-la à Expo para envio automatizado.
-4. Gerar a build com `npm run build:play`.
-5. Fazer o primeiro envio para teste interno com `npm run submit:play`.
-
-Veja o passo a passo completo em [PLAYSTORE.md](PLAYSTORE.md).
+Os builds locais usam `com.kaue.norea.dev`, enquanto APKs EAS e a versão da Play Store usam `com.kaue.norea`. Assim, as duas versões podem coexistir no mesmo aparelho sem conflito de assinatura.
 
 ## Licença
 
-Este repositório ainda não possui uma licença definida. Antes de torná-lo público, escolha uma licença compatível com a forma como você deseja compartilhar o código — por exemplo, MIT para uso aberto e permissivo.
+Distribuído sob a [Licença MIT](LICENSE).

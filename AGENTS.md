@@ -17,11 +17,14 @@ Este repositório contém o Norea, um app React Native/Expo de Pomodoro minimali
 App.js                         Interface principal, timer, navegação e estado da aplicação
 index.js                       Entrada para ações da notificação em segundo plano
 src/services/lockScreenTimer.js Integração de notificação e tela bloqueada Android
-src/utils/date.js              Formatação e chaves de data; manter coberto por testes
+src/utils/                     Regras puras de datas, períodos e timer; manter cobertas por testes
 src/i18n/translations.js       Textos em pt, en e es
 src/theme/tokens.js            Tokens semânticos de cor, espaçamento e raio
 plugins/withNoreaPrivacy.js    Configuração nativa de privacidade Android
-app.json                       Configuração Expo, permissões e identificador Android
+docs/ARCHITECTURE.md           Limites de dados e decisões de escala
+CONTRIBUTING.md                Processo para contribuições externas
+SECURITY.md                    Relato responsável e limites de dados
+app.config.js / app.json       Configuração Expo, permissões e identificadores Android
 eas.json                       Perfis EAS de preview e produção
 ```
 
@@ -91,6 +94,7 @@ Antes de publicar, consulte `PLAYSTORE.md`. Os comandos disponíveis são:
 
 ```bash
 npm run build:preview # APK interno pelo EAS
+npm run build:apk     # Alias explícito para gerar APK instalável
 npm run build:play    # AAB de produção para a Play Store
 npm run submit:play   # Envio para a faixa interna configurada
 ```

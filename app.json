@@ -3,7 +3,7 @@
     "name": "Norea",
     "slug": "norea",
     "description": "Pomodoro minimalista para acompanhar seu tempo de estudo.",
-    "version": "1.0.0",
+    "version": "1.0.1",
     "runtimeVersion": {
       "policy": "appVersion"
     },
@@ -13,12 +13,7 @@
     "scheme": "norea",
     "android": {
       "package": "com.kaue.norea",
-      "permissions": [
-        "android.permission.VIBRATE",
-        "android.permission.READ_EXTERNAL_STORAGE",
-        "android.permission.WRITE_EXTERNAL_STORAGE",
-        "android.permission.INTERNET"
-      ],
+      "permissions": ["android.permission.VIBRATE"],
       "blockedPermissions": [
         "android.permission.READ_EXTERNAL_STORAGE",
         "android.permission.WRITE_EXTERNAL_STORAGE",

@@ -1,5 +1,6 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useFonts } from 'expo-font';
+import Ionicons from '@expo/vector-icons/Ionicons';
 import { Manrope_400Regular } from '@expo-google-fonts/manrope/400Regular';
 import { Manrope_500Medium } from '@expo-google-fonts/manrope/500Medium';
 import { Manrope_600SemiBold } from '@expo-google-fonts/manrope/600SemiBold';
@@ -9,14 +10,16 @@ import * as SecureStore from 'expo-secure-store';
 import * as Sharing from 'expo-sharing';
 import * as SQLite from 'expo-sqlite';
 import { StatusBar } from 'expo-status-bar';
-import { memo, useCallback, useEffect, useMemo, useState } from 'react';
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import notifee, { EventType } from '@notifee/react-native';
+import ViewShot, { captureRef } from 'react-native-view-shot';
 import {
   Alert,
   Animated,
   AppState,
   Easing,
   FlatList,
+  Linking,
   Modal,
   Pressable,
   ScrollView,
@@ -25,6 +28,7 @@ import {
   Text,
   TextInput,
   View,
+  Vibration,
 } from 'react-native';
 import { SafeAreaProvider, SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { darkColors, lightColors, radius, spacing } from './src/theme/tokens';
@@ -45,20 +49,39 @@ import {
   periodLabel,
   sessionLabel,
 } from './src/utils/date';
+import { parsePomodoroMinutes } from './src/utils/duration';
+import { getPeriodBounds, toSafeSeconds } from './src/utils/period';
+import { isTimerMode, nextBreakMode, TIMER_MODES } from './src/utils/pomodoro';
+import { getStudyStreakFromDays } from './src/utils/streak';
 
 const STORAGE_KEY = '@foco-progressivo/sessions';
 const LEGACY_SETTINGS_KEY = '@foco-progressivo/settings';
 const SETTINGS_KEY = 'norea.settings';
 const TIMER_KEY = 'norea.active_timer';
 const DEFAULT_FOCUS_MINUTES = 25;
-const MAX_BACKUP_CHARS = 2 * 1024 * 1024;
-const MAX_TASK_LENGTH = 120;
+const DEFAULT_LONG_BREAK_INTERVAL = 4;
+const MAX_BACKUP_CHARS = 8 * 1024 * 1024;
+const MAX_BACKUP_SESSIONS = 50000;
+const BACKUP_VERSION = 2;
+const MAX_TASK_LENGTH = 48;
+const MAX_BREAKS_PER_SESSION = 1000;
+const HISTORY_PAGE_SIZE = 100;
+const POMODORO_DURATION_KEYS = [
+  'focusMinutes',
+  'shortBreakMinutes',
+  'longBreakMinutes',
+  'longBreakInterval',
+];
+const SESSION_SELECT =
+  'SELECT id, task, duration, completed_at AS completedAt, short_breaks AS shortBreaks, long_breaks AS longBreaks FROM sessions';
 
 let databasePromise;
 const getDatabase = () => {
   if (!databasePromise) databasePromise = SQLite.openDatabaseAsync('norea.db');
   return databasePromise;
 };
+const sanitizeBreakCount = (value) =>
+  Number.isInteger(value) && value > 0 && value <= MAX_BREAKS_PER_SESSION ? value : 0;
 const sanitizeSession = (item) => {
   const duration = Number(item?.duration);
   const completedAt = new Date(item?.completedAt);
@@ -79,17 +102,24 @@ const sanitizeSession = (item) => {
     task: task || 'Estudo',
     duration,
     completedAt: completedAt.toISOString(),
+    shortBreaks: sanitizeBreakCount(item.shortBreaks),
+    longBreaks: sanitizeBreakCount(item.longBreaks),
   };
 };
-const sanitizeSessions = (value) =>
-  Array.isArray(value)
-    ? value
-        .map(sanitizeSession)
-        .filter(Boolean)
-        .filter(
-          (item, index, list) => list.findIndex((candidate) => candidate.id === item.id) === index,
-        )
-    : [];
+const sanitizeSessions = (value) => {
+  if (!Array.isArray(value)) return [];
+
+  const ids = new Set();
+  const sessions = [];
+  for (const valueItem of value) {
+    const item = sanitizeSession(valueItem);
+    if (item && !ids.has(item.id)) {
+      ids.add(item.id);
+      sessions.push(item);
+    }
+  }
+  return sessions;
+};
 const isValidBackupSession = (item) =>
   typeof item?.id === 'string' &&
   item.id.length > 0 &&
@@ -99,6 +129,14 @@ const isValidBackupSession = (item) =>
   Number.isInteger(item.duration) &&
   item.duration >= 1 &&
   item.duration <= 86400 &&
+  (item.shortBreaks === undefined ||
+    (Number.isInteger(item.shortBreaks) &&
+      item.shortBreaks >= 0 &&
+      item.shortBreaks <= MAX_BREAKS_PER_SESSION)) &&
+  (item.longBreaks === undefined ||
+    (Number.isInteger(item.longBreaks) &&
+      item.longBreaks >= 0 &&
+      item.longBreaks <= MAX_BREAKS_PER_SESSION)) &&
   !Number.isNaN(new Date(item.completedAt).getTime());
 const sanitizeSettings = (value) => ({
   isDark: Boolean(value?.isDark),
@@ -119,13 +157,45 @@ const sanitizeSettings = (value) => ({
     value.longBreakMinutes <= 180
       ? value.longBreakMinutes
       : 15,
+  longBreakInterval:
+    Number.isInteger(value?.longBreakInterval) &&
+    value.longBreakInterval >= 1 &&
+    value.longBreakInterval <= 12
+      ? value.longBreakInterval
+      : DEFAULT_LONG_BREAK_INTERVAL,
   userName: typeof value?.userName === 'string' ? value.userName.trim().slice(0, 48) : '',
+  vibrateOnFinish: value?.vibrateOnFinish !== false,
 });
 const parseJson = (value, fallback) => {
   try {
     return value ? JSON.parse(value) : fallback;
   } catch {
     return fallback;
+  }
+};
+const sanitizeDatabaseRows = (rows) => rows.map(sanitizeSession).filter(Boolean);
+const createSessionId = () => `${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+const studyDayFor = (completedAt) => {
+  const date = new Date(completedAt);
+  return Number.isNaN(date.getTime()) ? '1970-01-01' : dayKey(date);
+};
+
+const backfillStudyDays = async (database) => {
+  while (true) {
+    const rows = await database.getAllAsync(
+      'SELECT id, completed_at AS completedAt FROM sessions WHERE study_day IS NULL OR study_day = ? LIMIT 500',
+      '',
+    );
+    if (!rows.length) return;
+
+    await database.withTransactionAsync(async () => {
+      for (const row of rows)
+        await database.runAsync(
+          'UPDATE sessions SET study_day = ? WHERE id = ?',
+          studyDayFor(row.completedAt),
+          row.id,
+        );
+    });
   }
 };
 
@@ -157,20 +227,50 @@ const TimerScreen = memo(function TimerScreen({
   styles,
   t,
   task,
+  timerMode,
 }) {
+  const isBreak = timerMode !== TIMER_MODES.focus;
+  const [transition] = useState(() => new Animated.Value(1));
+  useEffect(() => {
+    transition.setValue(0.96);
+    Animated.spring(transition, {
+      damping: 16,
+      stiffness: 190,
+      toValue: 1,
+      useNativeDriver: true,
+    }).start();
+  }, [timerMode, transition]);
+  const modeLabel =
+    timerMode === TIMER_MODES.shortBreak
+      ? t.shortBreak
+      : timerMode === TIMER_MODES.longBreak
+        ? t.longBreak
+        : t.focusDuration;
+  const timerHint = isBreak
+    ? status === 'running'
+      ? t.breakRunning
+      : status === 'paused'
+        ? t.breakPaused
+        : t.breakReady
+    : status === 'running'
+      ? t.running
+      : status === 'paused'
+        ? t.paused
+        : t.ready;
   return (
     <View style={styles.screen}>
       <Text accessibilityRole="header" style={styles.homeBrand}>
         norea
       </Text>
       <Text style={styles.title}>{t.studyPrompt}</Text>
-      <View style={styles.timerCard}>
+      <Animated.View
+        style={[styles.timerCard, { opacity: transition, transform: [{ scale: transition }] }]}
+      >
+        <Text style={styles.timerMode}>{modeLabel}</Text>
         <Text style={[styles.timer, styles.timerWithoutBadge]}>{formatTime(remaining)}</Text>
-        <Text style={styles.timerHint}>
-          {status === 'running' ? t.running : status === 'paused' ? t.paused : t.ready}
-        </Text>
-      </View>
-      {status === 'idle' && (
+        <Text style={styles.timerHint}>{timerHint}</Text>
+      </Animated.View>
+      {status === 'idle' && !isBreak && (
         <>
           <Text style={styles.inputLabel}>{t.taskLabel}</Text>
           <TextInput
@@ -202,14 +302,19 @@ const TimerScreen = memo(function TimerScreen({
   );
 });
 
-const SessionRow = memo(function SessionRow({ item, language, onRemove, styles, t }) {
+const SessionRow = memo(function SessionRow({ item, language, onOpen, onRemove, styles, t }) {
   const displayTask = ['Estudo — ', 'Study — ', 'Estudio — '].some((prefix) =>
     item.task.startsWith(prefix),
   )
     ? t.defaultTask
     : item.task;
   return (
-    <View style={[styles.session, styles.sessionSpaced]}>
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={displayTask}
+      onPress={() => onOpen(item)}
+      style={[styles.session, styles.sessionSpaced]}
+    >
       <View style={styles.sessionIcon}>
         <Text>✓</Text>
       </View>
@@ -225,34 +330,51 @@ const SessionRow = memo(function SessionRow({ item, language, onRemove, styles, 
       <Pressable
         accessibilityRole="button"
         accessibilityLabel={t.delete}
-        onPress={() => onRemove(item.id)}
+        onPress={(event) => {
+          event.stopPropagation?.();
+          onRemove(item.id);
+        }}
         style={styles.deleteButton}
       >
         <Text style={styles.deleteButtonText}>×</Text>
       </Pressable>
-    </View>
+    </Pressable>
   );
 });
 
 const ProgressScreen = memo(function ProgressScreen({
+  colors,
   filteredSessions,
   isNextDisabled,
+  hasMoreSessions,
   language,
   onClear,
+  onLoadMore,
+  onOpenSession,
   onRemove,
   onSetPeriodMode,
+  onShareSummary,
   onShiftPeriod,
   periodMode,
+  periodSessionCount,
   periodSeconds,
   selectedDate,
+  streak,
   styles,
   t,
 }) {
   const renderSession = useCallback(
     ({ item }) => (
-      <SessionRow item={item} language={language} onRemove={onRemove} styles={styles} t={t} />
+      <SessionRow
+        item={item}
+        language={language}
+        onOpen={onOpenSession}
+        onRemove={onRemove}
+        styles={styles}
+        t={t}
+      />
     ),
-    [language, onRemove, styles, t],
+    [language, onOpenSession, onRemove, styles, t],
   );
   const emptyComponent = useMemo(
     () => (
@@ -313,13 +435,23 @@ const ProgressScreen = memo(function ProgressScreen({
           <Text style={styles.statLabel}>{periodMode === 'day' ? t.thisDay : t.thisMonth}</Text>
         </View>
         <View style={styles.statCard}>
-          <Text style={styles.statValue}>{filteredSessions.length}</Text>
+          <Text style={styles.statValue}>{periodSessionCount}</Text>
           <Text style={styles.statLabel}>{t.sessions}</Text>
         </View>
       </View>
+      <View style={styles.streakRow}>
+        <View style={styles.streakCard}>
+          <Text style={styles.streakValue}>{streak}</Text>
+          <Text style={styles.streakText}>{streak === 1 ? t.streakSingle : t.streak}</Text>
+        </View>
+        <Pressable onPress={onShareSummary} style={styles.shareSummaryCard}>
+          <Ionicons color={colors.primary} name="share-outline" size={18} />
+          <Text style={styles.shareSummary}>{t.shareSummary}</Text>
+        </Pressable>
+      </View>
       <View style={styles.historyHeader}>
         <Text style={styles.sectionTitle}>{t.history}</Text>
-        {filteredSessions.length > 0 && (
+        {periodSessionCount > 0 && (
           <Pressable onPress={onClear}>
             <Text style={styles.clearPeriod}>
               {periodMode === 'day' ? t.clearDay : t.clearMonth}
@@ -335,10 +467,26 @@ const ProgressScreen = memo(function ProgressScreen({
         initialNumToRender={12}
         maxToRenderPerBatch={12}
         windowSize={7}
+        onEndReached={hasMoreSessions ? onLoadMore : undefined}
+        onEndReachedThreshold={0.5}
         contentContainerStyle={filteredSessions.length ? styles.list : styles.emptyList}
         ListEmptyComponent={emptyComponent}
         renderItem={renderSession}
       />
+    </View>
+  );
+});
+
+const SummaryShareCard = memo(function SummaryShareCard({ duration, period, styles, t, userName }) {
+  return (
+    <View style={styles.summaryImageCard}>
+      <Text style={styles.summaryImageBrand}>norea</Text>
+      <View>
+        <Text style={styles.summaryImageEyebrow}>{t.summary}</Text>
+        <Text style={styles.summaryImageDuration}>{duration}</Text>
+        <Text style={styles.summaryImagePeriod}>{period}</Text>
+      </View>
+      <Text style={styles.summaryImageFooter}>{userName || 'norea'}</Text>
     </View>
   );
 });
@@ -356,6 +504,7 @@ const ProfileScreen = memo(function ProfileScreen({
   longBreakMinutes,
   onChangeDark,
   onChangeLanguage,
+  onChangeVibrate,
   onOpenPomodoro,
   onToggleLanguageMenu,
   shortBreakMinutes,
@@ -363,6 +512,7 @@ const ProfileScreen = memo(function ProfileScreen({
   t,
   totalSeconds,
   userName,
+  vibrateOnFinish,
 }) {
   const selectedLanguage = languageOptions.find((option) => option.code === language);
   return (
@@ -391,6 +541,15 @@ const ProfileScreen = memo(function ProfileScreen({
             trackColor={{ false: colors.disabled, true: colors.primary }}
             thumbColor={colors.surface}
             accessibilityLabel={t.darkModeAccessibility}
+          />
+        </View>
+        <View style={styles.settingRowList}>
+          <Text style={styles.settingTitle}>{t.vibration}</Text>
+          <Switch
+            value={vibrateOnFinish}
+            onValueChange={onChangeVibrate}
+            trackColor={{ false: colors.disabled, true: colors.primary }}
+            thumbColor={colors.surface}
           />
         </View>
         <View style={styles.languageRow}>
@@ -483,7 +642,14 @@ function AppContent() {
   const [task, setTask] = useState('');
   const [remaining, setRemaining] = useState(DEFAULT_FOCUS_MINUTES * 60);
   const [status, setStatus] = useState('idle');
+  const [timerMode, setTimerMode] = useState(TIMER_MODES.focus);
+  const [completedFocusCount, setCompletedFocusCount] = useState(0);
   const [sessions, setSessions] = useState([]);
+  const [hasMoreSessions, setHasMoreSessions] = useState(false);
+  const [periodSeconds, setPeriodSeconds] = useState(0);
+  const [periodSessionCount, setPeriodSessionCount] = useState(0);
+  const [totalSeconds, setTotalSeconds] = useState(0);
+  const [streak, setStreak] = useState(0);
   const [isDark, setIsDark] = useState(false);
   const [language, setLanguage] = useState('pt');
   const [languageMenuOpen, setLanguageMenuOpen] = useState(false);
@@ -491,17 +657,39 @@ function AppContent() {
   const [focusMinutes, setFocusMinutes] = useState(DEFAULT_FOCUS_MINUTES);
   const [shortBreakMinutes, setShortBreakMinutes] = useState(5);
   const [longBreakMinutes, setLongBreakMinutes] = useState(15);
+  const [longBreakInterval, setLongBreakInterval] = useState(DEFAULT_LONG_BREAK_INTERVAL);
+  const [pomodoroDraft, setPomodoroDraft] = useState({
+    focusMinutes: String(DEFAULT_FOCUS_MINUTES),
+    shortBreakMinutes: '5',
+    longBreakMinutes: '15',
+    longBreakInterval: String(DEFAULT_LONG_BREAK_INTERVAL),
+  });
   const [userName, setUserName] = useState('');
+  const [vibrateOnFinish, setVibrateOnFinish] = useState(true);
   const [nameDraft, setNameDraft] = useState('');
   const [isReady, setIsReady] = useState(false);
   const [periodMode, setPeriodMode] = useState('day');
   const [selectedDate, setSelectedDate] = useState(new Date());
+  const [selectedSession, setSelectedSession] = useState(null);
   const [screenOpacity] = useState(() => new Animated.Value(1));
   const [screenOffset] = useState(() => new Animated.Value(0));
+  const isTransitioningTimer = useRef(false);
+  const remainingRef = useRef(remaining);
+  const progressRequestRef = useRef(0);
+  const loadingMoreRef = useRef(false);
+  const summaryCardRef = useRef(null);
   const colors = isDark ? darkColors : lightColors;
   const t = translations[language];
   const insets = useSafeAreaInsets();
   const styles = useMemo(() => createStyles(colors), [colors]);
+  const summaryDuration = useMemo(
+    () => formatDuration(periodSeconds, language),
+    [language, periodSeconds],
+  );
+  const summaryPeriod = useMemo(
+    () => periodLabel(selectedDate, periodMode, t.locale),
+    [periodMode, selectedDate, t.locale],
+  );
 
   useEffect(() => {
     screenOpacity.setValue(0);
@@ -523,6 +711,85 @@ function AppContent() {
   }, [screenOffset, screenOpacity, tab]);
 
   useEffect(() => {
+    const startFromShortcut = ({ url }) => {
+      if (url === 'norea://focus') {
+        setTab('timer');
+        setStatus((current) => (current === 'idle' ? 'running' : current));
+      }
+    };
+    Linking.getInitialURL().then((url) => url && startFromShortcut({ url }));
+    const subscription = Linking.addEventListener('url', startFromShortcut);
+    return () => subscription.remove();
+  }, []);
+
+  const reloadProgress = useCallback(async () => {
+    const request = progressRequestRef.current + 1;
+    progressRequestRef.current = request;
+    const { start, end } = getPeriodBounds(selectedDate, periodMode);
+    const database = await getDatabase();
+    const [rows, periodSummary, totalSummary, studyDays] = await Promise.all([
+      database.getAllAsync(
+        `${SESSION_SELECT} WHERE completed_at >= ? AND completed_at < ? ORDER BY completed_at DESC LIMIT ?`,
+        start,
+        end,
+        HISTORY_PAGE_SIZE,
+      ),
+      database.getFirstAsync(
+        'SELECT COALESCE(SUM(duration), 0) AS totalSeconds, COUNT(*) AS totalSessions FROM sessions WHERE completed_at >= ? AND completed_at < ?',
+        start,
+        end,
+      ),
+      database.getFirstAsync('SELECT COALESCE(SUM(duration), 0) AS totalSeconds FROM sessions'),
+      database.getAllAsync(
+        'SELECT DISTINCT study_day AS day FROM sessions WHERE study_day <= ?',
+        dayKey(new Date()),
+      ),
+    ]);
+    if (request !== progressRequestRef.current) return;
+
+    const page = sanitizeDatabaseRows(rows);
+    const totalSessions = toSafeSeconds(periodSummary?.totalSessions);
+    setSessions(page);
+    setHasMoreSessions(page.length < totalSessions);
+    setPeriodSeconds(toSafeSeconds(periodSummary?.totalSeconds));
+    setPeriodSessionCount(totalSessions);
+    setTotalSeconds(toSafeSeconds(totalSummary?.totalSeconds));
+    setStreak(getStudyStreakFromDays(studyDays.map((item) => item.day)));
+  }, [periodMode, selectedDate]);
+
+  const loadMoreSessions = useCallback(async () => {
+    if (!hasMoreSessions || loadingMoreRef.current) return;
+    loadingMoreRef.current = true;
+    try {
+      const request = progressRequestRef.current;
+      const { start, end } = getPeriodBounds(selectedDate, periodMode);
+      const database = await getDatabase();
+      const rows = await database.getAllAsync(
+        `${SESSION_SELECT} WHERE completed_at >= ? AND completed_at < ? ORDER BY completed_at DESC LIMIT ? OFFSET ?`,
+        start,
+        end,
+        HISTORY_PAGE_SIZE,
+        sessions.length,
+      );
+      if (request !== progressRequestRef.current) return;
+      const page = sanitizeDatabaseRows(rows);
+      setSessions((current) => {
+        const knownIds = new Set(current.map((item) => item.id));
+        return [...current, ...page.filter((item) => !knownIds.has(item.id))];
+      });
+      setHasMoreSessions(sessions.length + page.length < periodSessionCount);
+    } finally {
+      loadingMoreRef.current = false;
+    }
+  }, [hasMoreSessions, periodMode, periodSessionCount, selectedDate, sessions.length]);
+
+  useEffect(() => {
+    if (!isReady) return undefined;
+    reloadProgress().catch(() => Alert.alert(translations.pt.loadError));
+    return undefined;
+  }, [isReady, reloadProgress]);
+
+  useEffect(() => {
     const load = async () => {
       const [savedSessions, encryptedSettings, legacySettings, savedTimer] = await Promise.all([
         AsyncStorage.getItem(STORAGE_KEY),
@@ -533,27 +800,37 @@ function AppContent() {
       const settings = sanitizeSettings(parseJson(encryptedSettings || legacySettings, {}));
       const database = await getDatabase();
       await database.execAsync(
-        'CREATE TABLE IF NOT EXISTS sessions (id TEXT PRIMARY KEY NOT NULL, task TEXT NOT NULL, duration INTEGER NOT NULL, completed_at TEXT NOT NULL); CREATE INDEX IF NOT EXISTS completed_at_index ON sessions(completed_at);',
+        'CREATE TABLE IF NOT EXISTS sessions (id TEXT PRIMARY KEY NOT NULL, task TEXT NOT NULL, duration INTEGER NOT NULL, completed_at TEXT NOT NULL, study_day TEXT NOT NULL, short_breaks INTEGER NOT NULL DEFAULT 0, long_breaks INTEGER NOT NULL DEFAULT 0); CREATE INDEX IF NOT EXISTS completed_at_index ON sessions(completed_at); CREATE INDEX IF NOT EXISTS study_day_index ON sessions(study_day);',
       );
+      await database
+        .execAsync('ALTER TABLE sessions ADD COLUMN short_breaks INTEGER NOT NULL DEFAULT 0')
+        .catch(() => {});
+      await database
+        .execAsync('ALTER TABLE sessions ADD COLUMN long_breaks INTEGER NOT NULL DEFAULT 0')
+        .catch(() => {});
+      await database.execAsync('ALTER TABLE sessions ADD COLUMN study_day TEXT').catch(() => {});
       const count = await database.getFirstAsync('SELECT COUNT(*) AS total FROM sessions');
       if (!Number(count?.total) && savedSessions) {
         const legacySessions = sanitizeSessions(parseJson(savedSessions, []));
         await database.withTransactionAsync(async () => {
           for (const item of legacySessions)
             await database.runAsync(
-              'INSERT OR REPLACE INTO sessions (id, task, duration, completed_at) VALUES (?, ?, ?, ?)',
+              'INSERT OR REPLACE INTO sessions (id, task, duration, completed_at, study_day, short_breaks, long_breaks) VALUES (?, ?, ?, ?, ?, ?, ?)',
               item.id,
               item.task,
               item.duration,
               item.completedAt,
+              studyDayFor(item.completedAt),
+              item.shortBreaks,
+              item.longBreaks,
             );
         });
         await AsyncStorage.removeItem(STORAGE_KEY);
       }
-      const rows = await database.getAllAsync(
-        'SELECT id, task, duration, completed_at AS completedAt FROM sessions ORDER BY completed_at DESC',
+      await backfillStudyDays(database);
+      await database.execAsync(
+        'CREATE INDEX IF NOT EXISTS study_day_index ON sessions(study_day);',
       );
-      setSessions(sanitizeSessions(rows));
       applySettings(settings);
       if (!encryptedSettings && legacySettings) {
         await SecureStore.setItemAsync(SETTINGS_KEY, JSON.stringify(settings));
@@ -573,6 +850,14 @@ function AppContent() {
         const nextRemaining = Math.max(0, activeTimer.remaining - elapsed);
         setTask(activeTimer.task.slice(0, MAX_TASK_LENGTH));
         setFocusMinutes(activeTimer.focusMinutes);
+        setTimerMode(
+          isTimerMode(activeTimer.timerMode) ? activeTimer.timerMode : TIMER_MODES.focus,
+        );
+        setCompletedFocusCount(
+          Number.isInteger(activeTimer.completedFocusCount) && activeTimer.completedFocusCount >= 0
+            ? activeTimer.completedFocusCount
+            : 0,
+        );
         setRemaining(nextRemaining);
         setStatus(
           nextRemaining === 0 ? 'paused' : activeTimer.status === 'running' ? 'running' : 'paused',
@@ -602,23 +887,28 @@ function AppContent() {
   }, [status]);
 
   useEffect(() => {
+    remainingRef.current = remaining;
+  }, [remaining]);
+
+  useEffect(() => {
     if (!isReady) return undefined;
     if (status === 'idle') {
       SecureStore.deleteItemAsync(TIMER_KEY).catch(() => {});
       return undefined;
     }
-    if (status === 'running' && remaining % 15 !== 0) return undefined;
     const snapshot = {
       status,
-      remaining,
+      remaining: remainingRef.current,
       task: task.slice(0, MAX_TASK_LENGTH),
       focusMinutes,
+      timerMode,
+      completedFocusCount,
       savedAt: Date.now(),
     };
     SecureStore.setItemAsync(TIMER_KEY, JSON.stringify(snapshot)).catch(() => {});
     saveLockScreenTimer(snapshot).catch(() => {});
     return undefined;
-  }, [focusMinutes, isReady, remaining, status, task]);
+  }, [completedFocusCount, focusMinutes, isReady, status, task, timerMode]);
 
   // The Android chronometer updates natively; re-displaying its notification every second is unnecessary.
   useEffect(() => {
@@ -627,10 +917,17 @@ function AppContent() {
       clearLockScreenTimer().catch(() => {});
       return;
     }
-    saveLockScreenTimer({ remaining, status, task, focusMinutes }).catch(() => {});
-    showLockScreenTimer({ remaining, status, task }).catch(() => {});
+    saveLockScreenTimer({
+      remaining,
+      status,
+      task,
+      focusMinutes,
+      timerMode,
+      completedFocusCount,
+    }).catch(() => {});
+    showLockScreenTimer({ remaining, status, task, timerMode }).catch(() => {});
     // eslint-disable-next-line react-hooks/exhaustive-deps -- native chronometer makes per-second notification updates unnecessary.
-  }, [focusMinutes, isReady, status, task]);
+  }, [completedFocusCount, focusMinutes, isReady, status, task, timerMode]);
 
   const saveSettings = useCallback(
     async (changes = {}) => {
@@ -640,6 +937,7 @@ function AppContent() {
         focusMinutes,
         shortBreakMinutes,
         longBreakMinutes,
+        longBreakInterval,
         userName,
         ...changes,
       };
@@ -648,10 +946,20 @@ function AppContent() {
       setFocusMinutes(next.focusMinutes);
       setShortBreakMinutes(next.shortBreakMinutes);
       setLongBreakMinutes(next.longBreakMinutes);
+      setLongBreakInterval(next.longBreakInterval);
       setUserName(next.userName);
+      setVibrateOnFinish(next.vibrateOnFinish);
       await SecureStore.setItemAsync(SETTINGS_KEY, JSON.stringify(sanitizeSettings(next)));
     },
-    [focusMinutes, isDark, language, longBreakMinutes, shortBreakMinutes, userName],
+    [
+      focusMinutes,
+      isDark,
+      language,
+      longBreakInterval,
+      longBreakMinutes,
+      shortBreakMinutes,
+      userName,
+    ],
   );
   function applySettings(settings) {
     setIsDark(Boolean(settings.isDark));
@@ -665,33 +973,89 @@ function AppContent() {
     setLongBreakMinutes(
       Number.isInteger(settings.longBreakMinutes) ? settings.longBreakMinutes : 15,
     );
+    setLongBreakInterval(
+      Number.isInteger(settings.longBreakInterval)
+        ? settings.longBreakInterval
+        : DEFAULT_LONG_BREAK_INTERVAL,
+    );
     setUserName(typeof settings.userName === 'string' ? settings.userName : '');
+    setVibrateOnFinish(settings.vibrateOnFinish !== false);
   }
   const focusSeconds = focusMinutes * 60;
-  const studiedSeconds = Math.max(0, focusSeconds - remaining);
-  const totalSeconds = useMemo(
-    () => sessions.reduce((sum, item) => sum + item.duration, 0),
-    [sessions],
-  );
-  const { filteredSessions, periodSeconds } = useMemo(
-    () =>
-      sessions.reduce(
-        (summary, item) => {
-          const itemDate = new Date(item.completedAt);
-          const matches =
-            periodMode === 'day'
-              ? dayKey(itemDate) === dayKey(selectedDate)
-              : monthKey(itemDate) === monthKey(selectedDate);
-          if (matches) {
-            summary.filteredSessions.push(item);
-            summary.periodSeconds += item.duration;
-          }
-          return summary;
-        },
-        { filteredSessions: [], periodSeconds: 0 },
-      ),
-    [sessions, periodMode, selectedDate],
-  );
+  const studiedSeconds =
+    timerMode === TIMER_MODES.focus ? Math.max(0, focusSeconds - remaining) : 0;
+  useEffect(() => {
+    if (!isReady || status !== 'paused' || remaining !== 0 || isTransitioningTimer.current)
+      return undefined;
+
+    isTransitioningTimer.current = true;
+    const advanceCycle = async () => {
+      if (timerMode !== TIMER_MODES.focus) {
+        setTimerMode(TIMER_MODES.focus);
+        setRemaining(focusSeconds);
+        setTask('');
+        setStatus('idle');
+        isTransitioningTimer.current = false;
+        return;
+      }
+
+      const nextCount = completedFocusCount + 1;
+      const breakMode = nextBreakMode(nextCount, longBreakInterval);
+      const entry = {
+        id: createSessionId(),
+        task: task.trim() || t.defaultTask,
+        duration: focusSeconds,
+        completedAt: new Date().toISOString(),
+        shortBreaks: breakMode === TIMER_MODES.shortBreak ? 1 : 0,
+        longBreaks: breakMode === TIMER_MODES.longBreak ? 1 : 0,
+      };
+      try {
+        const database = await getDatabase();
+        await database.runAsync(
+          'INSERT INTO sessions (id, task, duration, completed_at, study_day, short_breaks, long_breaks) VALUES (?, ?, ?, ?, ?, ?, ?)',
+          entry.id,
+          entry.task,
+          entry.duration,
+          entry.completedAt,
+          studyDayFor(entry.completedAt),
+          entry.shortBreaks,
+          entry.longBreaks,
+        );
+        await reloadProgress();
+        if (vibrateOnFinish) Vibration.vibrate(180);
+        setCompletedFocusCount(nextCount);
+        setTimerMode(breakMode);
+        setRemaining(
+          (breakMode === TIMER_MODES.longBreak ? longBreakMinutes : shortBreakMinutes) * 60,
+        );
+        setStatus('running');
+      } catch {
+        Alert.alert(t.finishErrorTitle, t.finishErrorText);
+        setRemaining(focusSeconds);
+        setStatus('idle');
+      } finally {
+        isTransitioningTimer.current = false;
+      }
+    };
+
+    advanceCycle();
+    return undefined;
+  }, [
+    completedFocusCount,
+    focusSeconds,
+    isReady,
+    longBreakMinutes,
+    longBreakInterval,
+    remaining,
+    shortBreakMinutes,
+    status,
+    t,
+    task,
+    timerMode,
+    reloadProgress,
+    vibrateOnFinish,
+  ]);
+  const filteredSessions = sessions;
   const isNextDisabled = useMemo(
     () =>
       periodMode === 'day'
@@ -714,55 +1078,116 @@ function AppContent() {
       }),
     [periodMode],
   );
+  const transitionToProgress = useCallback(
+    () =>
+      new Promise((resolve) => {
+        if (tab === 'progress') {
+          resolve();
+          return;
+        }
+
+        Animated.parallel([
+          Animated.timing(screenOpacity, {
+            toValue: 0,
+            duration: 140,
+            easing: Easing.in(Easing.cubic),
+            useNativeDriver: true,
+          }),
+          Animated.timing(screenOffset, {
+            toValue: -8,
+            duration: 140,
+            easing: Easing.in(Easing.cubic),
+            useNativeDriver: true,
+          }),
+        ]).start(() => {
+          setTab('progress');
+          resolve();
+        });
+      }),
+    [screenOffset, screenOpacity, tab],
+  );
   const toggleTimer = useCallback(
     () => setStatus((current) => (current === 'running' ? 'paused' : 'running')),
     [],
   );
   const finish = useCallback(async () => {
-    if (!studiedSeconds) return setRemaining(focusSeconds);
+    if (timerMode !== TIMER_MODES.focus) {
+      setTimerMode(TIMER_MODES.focus);
+      setRemaining(focusSeconds);
+      setTask('');
+      setStatus('idle');
+      await SecureStore.deleteItemAsync(TIMER_KEY);
+      await clearLockScreenTimer();
+      return;
+    }
+    if (!studiedSeconds) {
+      setRemaining(focusSeconds);
+      setStatus('idle');
+      return;
+    }
+    const statusBeforeFinish = status;
     const completedAt = new Date();
     const entry = {
-      id: String(Date.now()),
+      id: createSessionId(),
       task: task.trim() || t.defaultTask,
       duration: studiedSeconds,
       completedAt: completedAt.toISOString(),
     };
-    const next = [entry, ...sessions];
+    setStatus('paused');
     try {
       const database = await getDatabase();
       await database.runAsync(
-        'INSERT INTO sessions (id, task, duration, completed_at) VALUES (?, ?, ?, ?)',
+        'INSERT INTO sessions (id, task, duration, completed_at, study_day, short_breaks, long_breaks) VALUES (?, ?, ?, ?, ?, ?, ?)',
         entry.id,
         entry.task,
         entry.duration,
         entry.completedAt,
+        studyDayFor(entry.completedAt),
+        0,
+        0,
       );
-      setSessions(next);
+      await reloadProgress();
+      await SecureStore.deleteItemAsync(TIMER_KEY);
+      await transitionToProgress();
       setTask('');
       setRemaining(focusSeconds);
       setStatus('idle');
-      await SecureStore.deleteItemAsync(TIMER_KEY);
-      setTab('progress');
     } catch {
       Alert.alert(t.finishErrorTitle, t.finishErrorText);
+      setStatus(statusBeforeFinish);
     }
-  }, [focusSeconds, sessions, studiedSeconds, t, task]);
-  const persistSessions = useCallback(async (next) => {
-    const safeSessions = sanitizeSessions(next);
-    const database = await getDatabase();
-    await database.withTransactionAsync(async () => {
-      await database.execAsync('DELETE FROM sessions');
-      for (const item of safeSessions)
-        await database.runAsync(
-          'INSERT INTO sessions (id, task, duration, completed_at) VALUES (?, ?, ?, ?)',
-          item.id,
-          item.task,
-          item.duration,
-          item.completedAt,
-        );
-    });
-    setSessions(safeSessions);
-  }, []);
+  }, [
+    focusSeconds,
+    reloadProgress,
+    status,
+    studiedSeconds,
+    t,
+    task,
+    timerMode,
+    transitionToProgress,
+  ]);
+  const persistSessions = useCallback(
+    async (next) => {
+      const safeSessions = sanitizeSessions(next);
+      const database = await getDatabase();
+      await database.withTransactionAsync(async () => {
+        await database.execAsync('DELETE FROM sessions');
+        for (const item of safeSessions)
+          await database.runAsync(
+            'INSERT INTO sessions (id, task, duration, completed_at, study_day, short_breaks, long_breaks) VALUES (?, ?, ?, ?, ?, ?, ?)',
+            item.id,
+            item.task,
+            item.duration,
+            item.completedAt,
+            studyDayFor(item.completedAt),
+            item.shortBreaks,
+            item.longBreaks,
+          );
+      });
+      await reloadProgress();
+    },
+    [reloadProgress],
+  );
   const removeSession = useCallback(
     (id) =>
       Alert.alert(t.deleteRecordTitle, t.deleteRecordText, [
@@ -773,11 +1198,12 @@ function AppContent() {
           onPress: async () => {
             const database = await getDatabase();
             await database.runAsync('DELETE FROM sessions WHERE id = ?', id);
-            setSessions((current) => current.filter((item) => item.id !== id));
+            setSelectedSession(null);
+            await reloadProgress();
           },
         },
       ]),
-    [t],
+    [reloadProgress, t],
   );
   const clearPeriod = useCallback(
     () =>
@@ -787,18 +1213,19 @@ function AppContent() {
           text: periodMode === 'day' ? t.clearDay : t.clearMonth,
           style: 'destructive',
           onPress: async () => {
-            const ids = filteredSessions.map((item) => item.id);
+            const { start, end } = getPeriodBounds(selectedDate, periodMode);
             const database = await getDatabase();
-            await database.withTransactionAsync(async () => {
-              for (const id of ids)
-                await database.runAsync('DELETE FROM sessions WHERE id = ?', id);
-            });
-            const idSet = new Set(ids);
-            setSessions((current) => current.filter((item) => !idSet.has(item.id)));
+            await database.runAsync(
+              'DELETE FROM sessions WHERE completed_at >= ? AND completed_at < ?',
+              start,
+              end,
+            );
+            setSelectedSession(null);
+            await reloadProgress();
           },
         },
       ]),
-    [filteredSessions, periodMode, t],
+    [periodMode, reloadProgress, selectedDate, t],
   );
   const clearEverything = useCallback(
     () =>
@@ -816,12 +1243,21 @@ function AppContent() {
               SecureStore.deleteItemAsync(TIMER_KEY),
             ]);
             setSessions([]);
+            setHasMoreSessions(false);
+            setPeriodSeconds(0);
+            setPeriodSessionCount(0);
+            setTotalSeconds(0);
+            setStreak(0);
+            setSelectedSession(null);
             setIsDark(false);
             setLanguage('pt');
             setUserName('');
             setFocusMinutes(DEFAULT_FOCUS_MINUTES);
             setShortBreakMinutes(5);
             setLongBreakMinutes(15);
+            setLongBreakInterval(DEFAULT_LONG_BREAK_INTERVAL);
+            setTimerMode(TIMER_MODES.focus);
+            setCompletedFocusCount(0);
             setRemaining(DEFAULT_FOCUS_MINUTES * 60);
             setTask('');
             setStatus('idle');
@@ -829,16 +1265,6 @@ function AppContent() {
         },
       ]),
     [t],
-  );
-  const setDuration = useCallback(
-    (key, value) => {
-      const minutes = Number.parseInt(value, 10);
-      if (!Number.isInteger(minutes) || minutes < 1 || minutes > 180)
-        return Alert.alert(t.settings, t.invalidDuration);
-      saveSettings({ [key]: minutes });
-      if (key === 'focusMinutes' && status === 'idle') setRemaining(minutes * 60);
-    },
-    [saveSettings, status, t],
   );
   const toggleLanguageMenu = useCallback(() => setLanguageMenuOpen((open) => !open), []);
   const changeLanguage = useCallback(
@@ -849,7 +1275,36 @@ function AppContent() {
     [saveSettings],
   );
   const changeDarkMode = useCallback((value) => saveSettings({ isDark: value }), [saveSettings]);
-  const openPomodoroSettings = useCallback(() => setPomodoroSettingsOpen(true), []);
+  const changeVibrate = useCallback(
+    (value) => saveSettings({ vibrateOnFinish: value }),
+    [saveSettings],
+  );
+  const openPomodoroSettings = useCallback(() => {
+    setPomodoroDraft({
+      focusMinutes: String(focusMinutes),
+      shortBreakMinutes: String(shortBreakMinutes),
+      longBreakMinutes: String(longBreakMinutes),
+      longBreakInterval: String(longBreakInterval),
+    });
+    setPomodoroSettingsOpen(true);
+  }, [focusMinutes, longBreakInterval, longBreakMinutes, shortBreakMinutes]);
+  const updatePomodoroDraft = useCallback((key, value) => {
+    const numericValue = value.replace(/\D/g, '');
+    setPomodoroDraft((draft) => ({ ...draft, [key]: numericValue }));
+  }, []);
+  const savePomodoroSettings = useCallback(async () => {
+    const next = Object.fromEntries(
+      POMODORO_DURATION_KEYS.map((key) => [key, parsePomodoroMinutes(pomodoroDraft[key])]),
+    );
+    if (POMODORO_DURATION_KEYS.some((key) => next[key] === null) || next.longBreakInterval > 12) {
+      Alert.alert(t.settings, t.invalidDuration);
+      return;
+    }
+
+    await saveSettings(next);
+    if (status === 'idle') setRemaining(next.focusMinutes * 60);
+    setPomodoroSettingsOpen(false);
+  }, [pomodoroDraft, saveSettings, status, t]);
   const backupText = useMemo(
     () =>
       language === 'en'
@@ -861,6 +1316,7 @@ function AppContent() {
             importTitle: 'Restore this backup?',
             importText: 'Your current records and preferences will be replaced.',
             invalid: 'This file is not a valid backup.',
+            tooLarge: t.backupTooLarge,
             error: 'Unable to create the backup.',
           }
         : language === 'es'
@@ -872,6 +1328,7 @@ function AppContent() {
               importTitle: '¿Restaurar este respaldo?',
               importText: 'Tus registros y preferencias actuales serán reemplazados.',
               invalid: 'Este archivo no es un respaldo válido.',
+              tooLarge: t.backupTooLarge,
               error: 'No se pudo crear el respaldo.',
             }
           : {
@@ -882,35 +1339,61 @@ function AppContent() {
               importTitle: 'Restaurar este backup?',
               importText: 'Seus registros e preferências atuais serão substituídos.',
               invalid: 'Este arquivo não é um backup válido.',
+              tooLarge: t.backupTooLarge,
               error: 'Não foi possível criar o backup.',
             },
-    [language],
+    [language, t.backupTooLarge],
   );
+  const shareSummary = useCallback(async () => {
+    const message = `${t.summary}\n${summaryDuration} · ${summaryPeriod}\nNorea`;
+    try {
+      if (!summaryCardRef.current) throw new Error('summary-card-unavailable');
+      const uri = await captureRef(summaryCardRef, {
+        format: 'png',
+        height: 1080,
+        quality: 1,
+        result: 'tmpfile',
+        width: 1080,
+      });
+      await Sharing.shareAsync(uri, { mimeType: 'image/png', dialogTitle: message });
+    } catch {
+      Alert.alert(t.summary, message);
+    }
+  }, [summaryDuration, summaryPeriod, t]);
   const exportBackup = useCallback(async () => {
     try {
+      const database = await getDatabase();
+      const rows = await database.getAllAsync(`${SESSION_SELECT} ORDER BY completed_at DESC`);
       const payload = {
-        version: 2,
+        version: BACKUP_VERSION,
         exportedAt: new Date().toISOString(),
-        sessions: sanitizeSessions(sessions),
+        sessions: sanitizeDatabaseRows(rows),
         settings: sanitizeSettings({
           isDark,
           language,
           focusMinutes,
           shortBreakMinutes,
           longBreakMinutes,
+          longBreakInterval,
           userName,
+          vibrateOnFinish,
         }),
       };
       const file = new File(Paths.cache, `norea-backup-${dayKey(new Date())}.json`);
+      const content = JSON.stringify(payload, null, 2);
+      if (content.length > MAX_BACKUP_CHARS) throw new Error('too-large');
       if (file.exists) file.delete();
       file.create();
-      await file.write(JSON.stringify(payload, null, 2));
+      await file.write(content);
       await Sharing.shareAsync(file.uri, {
         mimeType: 'application/json',
         dialogTitle: backupText.export,
       });
-    } catch {
-      Alert.alert(backupText.title, backupText.error);
+    } catch (error) {
+      Alert.alert(
+        backupText.title,
+        error?.message === 'too-large' ? backupText.tooLarge : backupText.error,
+      );
     }
   }, [
     backupText,
@@ -918,9 +1401,10 @@ function AppContent() {
     isDark,
     language,
     longBreakMinutes,
-    sessions,
+    longBreakInterval,
     shortBreakMinutes,
     userName,
+    vibrateOnFinish,
   ]);
   const importBackup = useCallback(async () => {
     try {
@@ -932,18 +1416,20 @@ function AppContent() {
       const content = await new File(result.assets[0].uri).text();
       if (content.length > MAX_BACKUP_CHARS) throw new Error('too-large');
       const data = parseJson(content, null);
-      const safeSessions = sanitizeSessions(data?.sessions);
-      const safeSettings = sanitizeSettings(data?.settings);
       if (
         !data ||
+        data.version !== BACKUP_VERSION ||
         !Array.isArray(data.sessions) ||
+        data.sessions.length > MAX_BACKUP_SESSIONS ||
         !data.sessions.every(isValidBackupSession) ||
         !data.settings ||
         typeof data.settings !== 'object' ||
-        Array.isArray(data.settings) ||
-        safeSessions.length !== data.sessions.length
+        Array.isArray(data.settings)
       )
         throw new Error('invalid');
+      const safeSessions = sanitizeSessions(data.sessions);
+      const safeSettings = sanitizeSettings(data.settings);
+      if (safeSessions.length !== data.sessions.length) throw new Error('invalid');
       Alert.alert(backupText.importTitle, backupText.importText, [
         { text: t.cancel, style: 'cancel' },
         {
@@ -953,14 +1439,19 @@ function AppContent() {
             await SecureStore.setItemAsync(SETTINGS_KEY, JSON.stringify(safeSettings));
             await SecureStore.deleteItemAsync(TIMER_KEY);
             applySettings(safeSettings);
+            setTimerMode(TIMER_MODES.focus);
+            setCompletedFocusCount(0);
             setRemaining(safeSettings.focusMinutes * 60);
             setTask('');
             setStatus('idle');
           },
         },
       ]);
-    } catch {
-      Alert.alert(backupText.title, backupText.invalid);
+    } catch (error) {
+      Alert.alert(
+        backupText.title,
+        error?.message === 'too-large' ? backupText.tooLarge : backupText.invalid,
+      );
     }
   }, [backupText, persistSessions, t]);
   const applyLockScreenCommand = useCallback(async () => {
@@ -969,21 +1460,31 @@ function AppContent() {
     const commandFocusMinutes = Number.isInteger(command.focusMinutes)
       ? command.focusMinutes
       : focusMinutes;
+    const commandTimerMode = isTimerMode(command.timerMode) ? command.timerMode : TIMER_MODES.focus;
+    const commandCompletedFocusCount =
+      Number.isInteger(command.completedFocusCount) && command.completedFocusCount >= 0
+        ? command.completedFocusCount
+        : 0;
     const commandRemaining = Math.max(
       0,
       Number.isInteger(command.remaining) ? command.remaining : commandFocusMinutes * 60,
     );
     if (command.type === lockActions.pause || command.type === lockActions.play) {
       setFocusMinutes(commandFocusMinutes);
+      setTimerMode(commandTimerMode);
+      setCompletedFocusCount(commandCompletedFocusCount);
       setRemaining(commandRemaining);
       setTask(typeof command.task === 'string' ? command.task.slice(0, MAX_TASK_LENGTH) : '');
       setStatus(command.type === lockActions.pause ? 'paused' : 'running');
       return;
     }
-    const duration = Math.max(0, commandFocusMinutes * 60 - commandRemaining);
+    const duration =
+      commandTimerMode === TIMER_MODES.focus
+        ? Math.max(0, commandFocusMinutes * 60 - commandRemaining)
+        : 0;
     if (duration) {
       const entry = {
-        id: String(Date.now()),
+        id: createSessionId(),
         task:
           typeof command.task === 'string' && command.task.trim()
             ? command.task.trim()
@@ -993,22 +1494,27 @@ function AppContent() {
       };
       const database = await getDatabase();
       await database.runAsync(
-        'INSERT INTO sessions (id, task, duration, completed_at) VALUES (?, ?, ?, ?)',
+        'INSERT INTO sessions (id, task, duration, completed_at, study_day, short_breaks, long_breaks) VALUES (?, ?, ?, ?, ?, ?, ?)',
         entry.id,
         entry.task,
         entry.duration,
         entry.completedAt,
+        studyDayFor(entry.completedAt),
+        0,
+        0,
       );
-      setSessions((current) => [entry, ...current]);
+      await reloadProgress();
     }
     setFocusMinutes(commandFocusMinutes);
+    setTimerMode(TIMER_MODES.focus);
+    setCompletedFocusCount(commandCompletedFocusCount);
     setRemaining(commandFocusMinutes * 60);
     setTask('');
     setStatus('idle');
     setTab('progress');
     await SecureStore.deleteItemAsync(TIMER_KEY);
     await clearLockScreenTimer();
-  }, [focusMinutes, t.defaultTask]);
+  }, [focusMinutes, reloadProgress, t.defaultTask]);
   useEffect(() => {
     if (!isReady) return undefined;
     applyLockScreenCommand();
@@ -1051,20 +1557,28 @@ function AppContent() {
             styles={styles}
             t={t}
             task={task}
+            timerMode={timerMode}
           />
         )}
         {tab === 'progress' && (
           <ProgressScreen
+            colors={colors}
             filteredSessions={filteredSessions}
+            hasMoreSessions={hasMoreSessions}
             isNextDisabled={isNextDisabled}
             language={language}
             onClear={clearPeriod}
+            onLoadMore={loadMoreSessions}
+            onOpenSession={setSelectedSession}
             onRemove={removeSession}
             onSetPeriodMode={setPeriodMode}
+            onShareSummary={shareSummary}
             onShiftPeriod={shiftPeriod}
             periodMode={periodMode}
+            periodSessionCount={periodSessionCount}
             periodSeconds={periodSeconds}
             selectedDate={selectedDate}
+            streak={streak}
             styles={styles}
             t={t}
           />
@@ -1083,6 +1597,7 @@ function AppContent() {
             longBreakMinutes={longBreakMinutes}
             onChangeDark={changeDarkMode}
             onChangeLanguage={changeLanguage}
+            onChangeVibrate={changeVibrate}
             onOpenPomodoro={openPomodoroSettings}
             onToggleLanguageMenu={toggleLanguageMenu}
             shortBreakMinutes={shortBreakMinutes}
@@ -1090,9 +1605,24 @@ function AppContent() {
             t={t}
             totalSeconds={totalSeconds}
             userName={userName}
+            vibrateOnFinish={vibrateOnFinish}
           />
         )}
       </Animated.View>
+      <ViewShot
+        ref={summaryCardRef}
+        collapsable={false}
+        options={{ format: 'png', quality: 1, result: 'tmpfile' }}
+        style={styles.summaryCapture}
+      >
+        <SummaryShareCard
+          duration={summaryDuration}
+          period={summaryPeriod}
+          styles={styles}
+          t={t}
+          userName={userName}
+        />
+      </ViewShot>
       <View style={[styles.tabBar, { bottom: Math.max(spacing.md, insets.bottom + spacing.sm) }]}>
         {[
           ['timer', '◷', t.timer],
@@ -1121,28 +1651,78 @@ function AppContent() {
           <View style={styles.modalCard}>
             <Text style={styles.modalTitle}>{t.settings}</Text>
             {[
-              [t.focusDuration, 'focusMinutes', focusMinutes],
-              [t.shortBreak, 'shortBreakMinutes', shortBreakMinutes],
-              [t.longBreak, 'longBreakMinutes', longBreakMinutes],
-            ].map(([label, key, value]) => (
+              [t.focusDuration, 'focusMinutes'],
+              [t.shortBreak, 'shortBreakMinutes'],
+              [t.longBreak, 'longBreakMinutes'],
+              [t.longBreakInterval, 'longBreakInterval'],
+            ].map(([label, key]) => (
               <View key={key} style={styles.durationRow}>
                 <Text style={styles.durationLabel}>{label}</Text>
                 <TextInput
-                  defaultValue={String(value)}
-                  key={`${key}-${value}`}
-                  onEndEditing={(event) => setDuration(key, event.nativeEvent.text)}
+                  value={pomodoroDraft[key]}
+                  onChangeText={(text) => updatePomodoroDraft(key, text)}
                   keyboardType="number-pad"
                   selectTextOnFocus
                   style={styles.durationInput}
                 />
-                <Text style={styles.durationUnit}>{t.minutes}</Text>
+                <Text style={styles.durationUnit}>
+                  {key === 'longBreakInterval' ? t.focuses : t.minutes}
+                </Text>
               </View>
             ))}
-            <Pressable onPress={() => setPomodoroSettingsOpen(false)} style={styles.modalDone}>
+            <Text style={styles.durationHintDynamic}>
+              {t.longBreakHint.replace(
+                '{count}',
+                pomodoroDraft.longBreakInterval || String(DEFAULT_LONG_BREAK_INTERVAL),
+              )}
+            </Text>
+            <Pressable onPress={savePomodoroSettings} style={styles.modalDone}>
               <Text style={styles.modalDoneText}>{t.done || 'Done'}</Text>
             </Pressable>
           </View>
         </View>
+      </Modal>
+      <Modal
+        visible={Boolean(selectedSession)}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setSelectedSession(null)}
+      >
+        <Pressable onPress={() => setSelectedSession(null)} style={styles.modalOverlay}>
+          {selectedSession && (
+            <Pressable onPress={() => {}} style={styles.sessionDetailCard}>
+              <View style={styles.sessionDetailStatus}>
+                <Ionicons color={colors.success} name="checkmark-circle" size={20} />
+                <Text style={styles.sessionDetailStatusText}>{t.completed}</Text>
+              </View>
+              <Text numberOfLines={2} style={styles.sessionDetailTitle}>
+                {selectedSession.task}
+              </Text>
+              <Text style={styles.sessionDetailDate}>
+                {sessionLabel(new Date(selectedSession.completedAt), t.locale)}
+              </Text>
+              <View style={styles.sessionDetailMetrics}>
+                {[
+                  [t.sessionDuration, formatDuration(selectedSession.duration, language)],
+                  ...(selectedSession.shortBreaks
+                    ? [[t.shortBreak, `${shortBreakMinutes} ${t.minutes}`]]
+                    : []),
+                  ...(selectedSession.longBreaks
+                    ? [[t.longBreak, `${longBreakMinutes} ${t.minutes}`]]
+                    : []),
+                ].map(([label, value]) => (
+                  <View key={label} style={styles.sessionDetailMetric}>
+                    <Text style={styles.sessionDetailMetricValue}>{value}</Text>
+                    <Text style={styles.sessionDetailMetricLabel}>{label}</Text>
+                  </View>
+                ))}
+              </View>
+              <Pressable onPress={() => setSelectedSession(null)} style={styles.modalDone}>
+                <Text style={styles.modalDoneText}>{t.close}</Text>
+              </Pressable>
+            </Pressable>
+          )}
+        </Pressable>
       </Modal>
       <Modal visible={!userName} transparent animationType="fade">
         <View style={[styles.modalOverlay, styles.onboardingOverlay]}>
@@ -1350,6 +1930,13 @@ function createStyles(colors) {
       shadowRadius: 22,
       elevation: 3,
     },
+    timerMode: {
+      color: colors.textSecondary,
+      fontFamily: 'Manrope_600SemiBold',
+      fontSize: 11,
+      letterSpacing: 0.5,
+      textTransform: 'uppercase',
+    },
     modeBadge: {
       alignItems: 'center',
       backgroundColor: colors.focusSoft,
@@ -1468,6 +2055,87 @@ function createStyles(colors) {
     },
     statValue: { color: colors.primary, fontSize: 20, fontWeight: '800' },
     statLabel: { color: colors.textSecondary, fontSize: 13, marginTop: spacing.xs },
+    streakRow: {
+      alignItems: 'stretch',
+      flexDirection: 'row',
+      gap: spacing.md,
+      marginTop: spacing.md,
+    },
+    streakCard: {
+      backgroundColor: colors.surface,
+      borderRadius: radius.md,
+      flex: 1,
+      padding: spacing.md,
+    },
+    streakValue: { color: colors.primary, fontFamily: 'Manrope_600SemiBold', fontSize: 20 },
+    streakText: {
+      color: colors.textSecondary,
+      fontFamily: 'Manrope_400Regular',
+      fontSize: 12,
+      marginTop: spacing.xs,
+    },
+    shareSummaryCard: {
+      alignItems: 'flex-start',
+      backgroundColor: colors.primarySoft,
+      borderRadius: radius.md,
+      flex: 1,
+      flexDirection: 'column',
+      gap: spacing.xs,
+      justifyContent: 'center',
+      padding: spacing.md,
+    },
+    shareSummary: {
+      color: colors.primary,
+      fontFamily: 'Manrope_600SemiBold',
+      fontSize: 12,
+      textAlign: 'left',
+    },
+    summaryCapture: {
+      height: 360,
+      left: -400,
+      position: 'absolute',
+      top: 0,
+      width: 360,
+    },
+    summaryImageCard: {
+      backgroundColor: colors.background,
+      borderRadius: radius.lg,
+      height: 360,
+      justifyContent: 'space-between',
+      padding: spacing.xl,
+      width: 360,
+    },
+    summaryImageBrand: {
+      color: colors.textPrimary,
+      fontFamily: 'Manrope_600SemiBold',
+      fontSize: 22,
+      letterSpacing: -1.5,
+    },
+    summaryImageEyebrow: {
+      color: colors.primary,
+      fontFamily: 'Manrope_600SemiBold',
+      fontSize: 11,
+      letterSpacing: 1.2,
+      textTransform: 'uppercase',
+    },
+    summaryImageDuration: {
+      color: colors.textPrimary,
+      fontFamily: 'Manrope_600SemiBold',
+      fontSize: 42,
+      letterSpacing: -2,
+      marginTop: spacing.sm,
+    },
+    summaryImagePeriod: {
+      color: colors.textSecondary,
+      fontFamily: 'Manrope_500Medium',
+      fontSize: 14,
+      marginTop: spacing.xs,
+    },
+    summaryImageFooter: {
+      color: colors.textSecondary,
+      fontFamily: 'Manrope_400Regular',
+      fontSize: 12,
+    },
     historyHeader: {
       alignItems: 'center',
       flexDirection: 'row',
@@ -1647,6 +2315,13 @@ function createStyles(colors) {
       marginLeft: spacing.sm,
       width: 34,
     },
+    durationHintDynamic: {
+      color: colors.textSecondary,
+      fontFamily: 'Manrope_400Regular',
+      fontSize: 12,
+      lineHeight: 18,
+      marginTop: spacing.lg,
+    },
     modalOverlay: {
       alignItems: 'center',
       backgroundColor: 'rgba(0,0,0,0.48)',
@@ -1659,6 +2334,48 @@ function createStyles(colors) {
       borderRadius: radius.lg,
       padding: spacing.lg,
       width: '100%',
+    },
+    sessionDetailCard: {
+      backgroundColor: colors.surface,
+      borderRadius: radius.lg,
+      padding: spacing.lg,
+      width: '100%',
+    },
+    sessionDetailStatus: { alignItems: 'center', flexDirection: 'row', gap: spacing.xs },
+    sessionDetailStatusText: {
+      color: colors.success,
+      fontFamily: 'Manrope_600SemiBold',
+      fontSize: 13,
+    },
+    sessionDetailTitle: {
+      color: colors.textPrimary,
+      fontFamily: 'Manrope_600SemiBold',
+      fontSize: 20,
+      marginTop: spacing.lg,
+    },
+    sessionDetailDate: {
+      color: colors.textSecondary,
+      fontFamily: 'Manrope_400Regular',
+      fontSize: 13,
+      marginTop: spacing.xs,
+    },
+    sessionDetailMetrics: { flexDirection: 'row', gap: spacing.sm, marginTop: spacing.xl },
+    sessionDetailMetric: {
+      backgroundColor: colors.surfaceMuted,
+      borderRadius: radius.sm,
+      flex: 1,
+      padding: spacing.sm,
+    },
+    sessionDetailMetricValue: {
+      color: colors.primary,
+      fontFamily: 'Manrope_600SemiBold',
+      fontSize: 13,
+    },
+    sessionDetailMetricLabel: {
+      color: colors.textSecondary,
+      fontFamily: 'Manrope_400Regular',
+      fontSize: 10,
+      marginTop: spacing.xs,
     },
     modalTitle: { color: colors.textPrimary, fontFamily: 'Manrope_600SemiBold', fontSize: 18 },
     modalDone: {
