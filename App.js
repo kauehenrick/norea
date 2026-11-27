@@ -505,6 +505,7 @@ const ProfileScreen = memo(function ProfileScreen({
   onChangeDark,
   onChangeLanguage,
   onChangeVibrate,
+  onOpenNameEditor,
   onOpenPomodoro,
   onToggleLanguageMenu,
   shortBreakMinutes,
@@ -520,7 +521,12 @@ const ProfileScreen = memo(function ProfileScreen({
       <Text style={styles.eyebrow}>{t.profileEyebrow}</Text>
       <Text style={styles.title}>{t.profile}</Text>
       <Text style={styles.subtitle}>{t.profileSubtitle}</Text>
-      <View style={styles.profileCard}>
+      <Pressable
+        accessibilityLabel={t.editName}
+        accessibilityRole="button"
+        onPress={onOpenNameEditor}
+        style={styles.profileCard}
+      >
         <View style={styles.avatar}>
           <Text style={styles.avatarText}>{userName ? userName[0].toUpperCase() : '◉'}</Text>
         </View>
@@ -528,7 +534,7 @@ const ProfileScreen = memo(function ProfileScreen({
           <Text style={styles.profileName}>{userName || t.profileTitle}</Text>
           <Text style={styles.profileEmail}>{t.profileText}</Text>
         </View>
-      </View>
+      </Pressable>
       <View style={styles.profileListGroup}>
         <View style={styles.settingRowList}>
           <View>
@@ -667,6 +673,7 @@ function AppContent() {
   const [userName, setUserName] = useState('');
   const [vibrateOnFinish, setVibrateOnFinish] = useState(true);
   const [nameDraft, setNameDraft] = useState('');
+  const [isNameEditorOpen, setIsNameEditorOpen] = useState(false);
   const [isReady, setIsReady] = useState(false);
   const [periodMode, setPeriodMode] = useState('day');
   const [selectedDate, setSelectedDate] = useState(new Date());
@@ -1281,6 +1288,17 @@ function AppContent() {
     (value) => saveSettings({ vibrateOnFinish: value }),
     [saveSettings],
   );
+  const openNameEditor = useCallback(() => {
+    setNameDraft(userName);
+    setIsNameEditorOpen(true);
+  }, [userName]);
+  const saveName = useCallback(async () => {
+    const nextName = nameDraft.trim().slice(0, 48);
+    if (!nextName) return;
+
+    await saveSettings({ userName: nextName });
+    setIsNameEditorOpen(false);
+  }, [nameDraft, saveSettings]);
   const openPomodoroSettings = useCallback(() => {
     setPomodoroDraft({
       focusMinutes: String(focusMinutes),
@@ -1600,6 +1618,7 @@ function AppContent() {
             onChangeDark={changeDarkMode}
             onChangeLanguage={changeLanguage}
             onChangeVibrate={changeVibrate}
+            onOpenNameEditor={openNameEditor}
             onOpenPomodoro={openPomodoroSettings}
             onToggleLanguageMenu={toggleLanguageMenu}
             shortBreakMinutes={shortBreakMinutes}
@@ -1724,6 +1743,35 @@ function AppContent() {
               </Pressable>
             </Pressable>
           )}
+        </Pressable>
+      </Modal>
+      <Modal
+        visible={isNameEditorOpen}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setIsNameEditorOpen(false)}
+      >
+        <Pressable onPress={() => setIsNameEditorOpen(false)} style={styles.modalOverlay}>
+          <Pressable onPress={() => {}} style={styles.modalCard}>
+            <Text style={styles.modalTitle}>{t.editName}</Text>
+            <Text style={styles.onboardingText}>{t.editNamePrompt}</Text>
+            <TextInput
+              autoFocus
+              maxLength={48}
+              onChangeText={setNameDraft}
+              placeholder={t.editName}
+              placeholderTextColor={colors.textSecondary}
+              style={styles.onboardingInput}
+              value={nameDraft}
+            />
+            <Pressable
+              disabled={!nameDraft.trim()}
+              onPress={saveName}
+              style={[styles.modalDone, !nameDraft.trim() && styles.onboardingDisabled]}
+            >
+              <Text style={styles.modalDoneText}>{t.save}</Text>
+            </Pressable>
+          </Pressable>
         </Pressable>
       </Modal>
       <Modal visible={!userName} transparent animationType="fade">

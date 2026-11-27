@@ -17,6 +17,9 @@ describe('translations', () => {
       expect(copy.continue).toBeTruthy();
       expect(copy.finish).toBeTruthy();
       expect(copy.defaultTask).toBeTruthy();
+      expect(copy.editName).toBeTruthy();
+      expect(copy.editNamePrompt).toBeTruthy();
+      expect(copy.save).toBeTruthy();
     });
   });
 });
