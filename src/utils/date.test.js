@@ -11,8 +11,16 @@ describe('date utilities', () => {
   test('formats the timer and studied duration with seconds', () => {
     expect(formatTime(43)).toBe('00:43');
     expect(formatTime(1500)).toBe('25:00');
-    expect(formatDuration(39)).toBe('0min 39s');
+    expect(formatDuration(39)).toBe('39s');
+    expect(formatDuration(3600)).toBe('1h 0min 0s');
     expect(formatDuration(3661)).toBe('1h 1min 1s');
+    expect(formatDuration(7325)).toBe('2h 2min 5s');
+  });
+
+  test('keeps duration formatting safe for persisted values', () => {
+    expect(formatDuration('3661')).toBe('1h 1min 1s');
+    expect(formatDuration(-1)).toBe('0s');
+    expect(formatDuration('invalid')).toBe('0s');
   });
 
   test('capitalizes only the month in Portuguese dates', () => {

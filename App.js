@@ -939,6 +939,7 @@ function AppContent() {
         longBreakMinutes,
         longBreakInterval,
         userName,
+        vibrateOnFinish,
         ...changes,
       };
       setIsDark(next.isDark);
@@ -959,6 +960,7 @@ function AppContent() {
       longBreakMinutes,
       shortBreakMinutes,
       userName,
+      vibrateOnFinish,
     ],
   );
   function applySettings(settings) {
