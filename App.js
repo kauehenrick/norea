@@ -1686,7 +1686,7 @@ function AppContent() {
                   selectTextOnFocus
                   style={styles.durationInput}
                 />
-                <Text style={styles.durationUnit}>
+                <Text numberOfLines={1} style={styles.durationUnit}>
                   {key === 'longBreakInterval' ? t.focuses : t.minutes}
                 </Text>
               </View>
@@ -2360,10 +2360,11 @@ function createStyles(colors) {
     },
     durationUnit: {
       color: colors.textSecondary,
+      flexShrink: 0,
       fontFamily: 'Manrope_400Regular',
       fontSize: 12,
       marginLeft: spacing.sm,
-      width: 34,
+      width: 54,
     },
     durationHintDynamic: {
       color: colors.textSecondary,

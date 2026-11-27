@@ -161,7 +161,7 @@ export const translations = {
     shortBreak: 'Short break',
     longBreak: 'Long break',
     longBreakInterval: 'Long break every',
-    focuses: 'focus sessions',
+    focuses: 'focuses',
     longBreakHint: 'After every {count} completed focus sessions, a long break starts.',
     minutes: 'minutes',
     durationHint: 'Set the duration of each cycle.',
