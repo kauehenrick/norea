@@ -37,13 +37,13 @@ module.exports = function withNoreaPrivacy(config) {
     return nextConfig;
   });
   config = withGradleProperties(config, (nextConfig) => {
-    // Remove código e recursos Android que não são alcançáveis no build release.
-    // As opções são mantidas aqui para sobreviver ao Expo Prebuild.
-    setGradleProperty(nextConfig.modResults, 'android.enableMinifyInReleaseBuilds', 'true');
+    // O WorkManager interno do Notifee instancia seu banco por nome em runtime.
+    // O R8 remove essa implementação no APK release e impede o app de iniciar.
+    setGradleProperty(nextConfig.modResults, 'android.enableMinifyInReleaseBuilds', 'false');
     setGradleProperty(
       nextConfig.modResults,
       'android.enableShrinkResourcesInReleaseBuilds',
-      'true',
+      'false',
     );
 
     // Mantém a instalação compatível com aparelhos Android de página de 16 KB.

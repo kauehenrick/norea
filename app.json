@@ -3,7 +3,7 @@
     "name": "Norea",
     "slug": "norea",
     "description": "Pomodoro minimalista para acompanhar seu tempo de estudo.",
-    "version": "1.0.1",
+    "version": "1.0.2",
     "runtimeVersion": {
       "policy": "appVersion"
     },
