@@ -1125,30 +1125,31 @@ function AppContent() {
     [],
   );
   const finish = useCallback(async () => {
-    if (timerMode !== TIMER_MODES.focus) {
-      setTimerMode(TIMER_MODES.focus);
-      setRemaining(focusSeconds);
-      setTask('');
-      setStatus('idle');
-      await SecureStore.deleteItemAsync(TIMER_KEY);
-      await clearLockScreenTimer();
-      return;
-    }
-    if (!studiedSeconds) {
-      setRemaining(focusSeconds);
-      setStatus('idle');
-      return;
-    }
-    const statusBeforeFinish = status;
-    const completedAt = new Date();
-    const entry = {
-      id: createSessionId(),
-      task: task.trim() || t.defaultTask,
-      duration: studiedSeconds,
-      completedAt: completedAt.toISOString(),
-    };
-    setStatus('paused');
+    if (isTransitioningTimer.current) return;
+    isTransitioningTimer.current = true;
     try {
+      if (timerMode !== TIMER_MODES.focus) {
+        setTimerMode(TIMER_MODES.focus);
+        setRemaining(focusSeconds);
+        setTask('');
+        setStatus('idle');
+        await SecureStore.deleteItemAsync(TIMER_KEY);
+        await clearLockScreenTimer();
+        return;
+      }
+      if (!studiedSeconds) {
+        setRemaining(focusSeconds);
+        setStatus('idle');
+        return;
+      }
+      const completedAt = new Date();
+      const entry = {
+        id: createSessionId(),
+        task: task.trim() || t.defaultTask,
+        duration: studiedSeconds,
+        completedAt: completedAt.toISOString(),
+      };
+      setStatus('paused');
       const database = await getDatabase();
       await database.runAsync(
         'INSERT INTO sessions (id, task, duration, completed_at, study_day, short_breaks, long_breaks) VALUES (?, ?, ?, ?, ?, ?, ?)',
@@ -1168,10 +1169,16 @@ function AppContent() {
       setStatus('idle');
     } catch {
       Alert.alert(t.finishErrorTitle, t.finishErrorText);
-      setStatus(statusBeforeFinish);
+      if (remaining === 0) {
+        setRemaining(1);
+        setStatus('paused');
+      } else setStatus(status);
+    } finally {
+      isTransitioningTimer.current = false;
     }
   }, [
     focusSeconds,
+    remaining,
     reloadProgress,
     status,
     studiedSeconds,
@@ -1255,6 +1262,7 @@ function AppContent() {
               AsyncStorage.multiRemove([STORAGE_KEY, LEGACY_SETTINGS_KEY]),
               SecureStore.deleteItemAsync(SETTINGS_KEY),
               SecureStore.deleteItemAsync(TIMER_KEY),
+              clearLockScreenTimer(),
             ]);
             setSessions([]);
             setHasMoreSessions(false);
@@ -1264,12 +1272,17 @@ function AppContent() {
             setStreak(0);
             setSelectedSession(null);
             setIsDark(false);
-            setLanguage('pt');
+            setLanguage(getDeviceLanguage());
+            setLanguageMenuOpen(false);
             setUserName('');
+            setNameDraft('');
+            setIsNameEditorOpen(false);
             setFocusMinutes(DEFAULT_FOCUS_MINUTES);
             setShortBreakMinutes(5);
             setLongBreakMinutes(15);
             setLongBreakInterval(DEFAULT_LONG_BREAK_INTERVAL);
+            setPomodoroSettingsOpen(false);
+            setVibrateOnFinish(true);
             setTimerMode(TIMER_MODES.focus);
             setCompletedFocusCount(0);
             setRemaining(DEFAULT_FOCUS_MINUTES * 60);
