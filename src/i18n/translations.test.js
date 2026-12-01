@@ -20,6 +20,10 @@ describe('translations', () => {
       expect(copy.editName).toBeTruthy();
       expect(copy.editNamePrompt).toBeTruthy();
       expect(copy.save).toBeTruthy();
+      expect(copy.backupExportPrompt).toBeTruthy();
+      expect(copy.backupSaveLocal).toBeTruthy();
+      expect(copy.backupShare).toBeTruthy();
+      expect(copy.backupSaved).toBeTruthy();
     });
   });
 });

@@ -6,6 +6,7 @@ import { Manrope_500Medium } from '@expo-google-fonts/manrope/500Medium';
 import { Manrope_600SemiBold } from '@expo-google-fonts/manrope/600SemiBold';
 import * as DocumentPicker from 'expo-document-picker';
 import { File, Paths } from 'expo-file-system';
+import { StorageAccessFramework } from 'expo-file-system/legacy';
 import * as SecureStore from 'expo-secure-store';
 import * as Sharing from 'expo-sharing';
 import * as SQLite from 'expo-sqlite';
@@ -21,6 +22,7 @@ import {
   FlatList,
   Linking,
   Modal,
+  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -1398,28 +1400,49 @@ function AppContent() {
       Alert.alert(t.summary, message);
     }
   }, [summaryDuration, summaryPeriod, t]);
-  const exportBackup = useCallback(async () => {
+  const createBackup = useCallback(async () => {
+    const database = await getDatabase();
+    const rows = await database.getAllAsync(`${SESSION_SELECT} ORDER BY completed_at DESC`);
+    const payload = {
+      version: BACKUP_VERSION,
+      exportedAt: new Date().toISOString(),
+      sessions: sanitizeDatabaseRows(rows),
+      settings: sanitizeSettings({
+        isDark,
+        language,
+        focusMinutes,
+        shortBreakMinutes,
+        longBreakMinutes,
+        longBreakInterval,
+        userName,
+        vibrateOnFinish,
+      }),
+    };
+    const content = JSON.stringify(payload, null, 2);
+    if (content.length > MAX_BACKUP_CHARS) throw new Error('too-large');
+    return { content, fileName: `norea-backup-${dayKey(new Date())}.json` };
+  }, [
+    focusMinutes,
+    isDark,
+    language,
+    longBreakInterval,
+    longBreakMinutes,
+    shortBreakMinutes,
+    userName,
+    vibrateOnFinish,
+  ]);
+  const showBackupError = useCallback(
+    (error) =>
+      Alert.alert(
+        backupText.title,
+        error?.message === 'too-large' ? backupText.tooLarge : backupText.error,
+      ),
+    [backupText],
+  );
+  const shareBackup = useCallback(async () => {
     try {
-      const database = await getDatabase();
-      const rows = await database.getAllAsync(`${SESSION_SELECT} ORDER BY completed_at DESC`);
-      const payload = {
-        version: BACKUP_VERSION,
-        exportedAt: new Date().toISOString(),
-        sessions: sanitizeDatabaseRows(rows),
-        settings: sanitizeSettings({
-          isDark,
-          language,
-          focusMinutes,
-          shortBreakMinutes,
-          longBreakMinutes,
-          longBreakInterval,
-          userName,
-          vibrateOnFinish,
-        }),
-      };
-      const file = new File(Paths.cache, `norea-backup-${dayKey(new Date())}.json`);
-      const content = JSON.stringify(payload, null, 2);
-      if (content.length > MAX_BACKUP_CHARS) throw new Error('too-large');
+      const { content, fileName } = await createBackup();
+      const file = new File(Paths.cache, fileName);
       if (file.exists) file.delete();
       file.create();
       await file.write(content);
@@ -1428,22 +1451,41 @@ function AppContent() {
         dialogTitle: backupText.export,
       });
     } catch (error) {
-      Alert.alert(
-        backupText.title,
-        error?.message === 'too-large' ? backupText.tooLarge : backupText.error,
-      );
+      showBackupError(error);
     }
-  }, [
-    backupText,
-    focusMinutes,
-    isDark,
-    language,
-    longBreakMinutes,
-    longBreakInterval,
-    shortBreakMinutes,
-    userName,
-    vibrateOnFinish,
-  ]);
+  }, [backupText.export, createBackup, showBackupError]);
+  const saveBackupLocally = useCallback(async () => {
+    if (Platform.OS !== 'android') {
+      await shareBackup();
+      return;
+    }
+
+    try {
+      const directory = await StorageAccessFramework.requestDirectoryPermissionsAsync();
+      if (!directory.granted) return;
+      const { content, fileName } = await createBackup();
+      const fileUri = await StorageAccessFramework.createFileAsync(
+        directory.directoryUri,
+        fileName,
+        'application/json',
+      );
+      await StorageAccessFramework.writeAsStringAsync(fileUri, content);
+      Alert.alert(backupText.title, t.backupSaved);
+    } catch (error) {
+      showBackupError(error);
+    }
+  }, [backupText.title, createBackup, shareBackup, showBackupError, t.backupSaved]);
+  const exportBackup = useCallback(
+    () =>
+      Alert.alert(backupText.title, t.backupExportPrompt, [
+        { text: t.cancel, style: 'cancel' },
+        ...(Platform.OS === 'android'
+          ? [{ text: t.backupSaveLocal, onPress: saveBackupLocally }]
+          : []),
+        { text: t.backupShare, onPress: shareBackup },
+      ]),
+    [backupText.title, saveBackupLocally, shareBackup, t],
+  );
   const importBackup = useCallback(async () => {
     try {
       const result = await DocumentPicker.getDocumentAsync({
