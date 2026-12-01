@@ -86,15 +86,20 @@ O [guia de arquitetura](docs/ARCHITECTURE.md) descreve os limites de dados, índ
 
 ## Scripts úteis
 
-| Comando              | Uso                                              |
-| -------------------- | ------------------------------------------------ |
-| `npm start`          | Compila e abre no Android local.                 |
-| `npm run device`     | Instala e abre em um aparelho Android conectado. |
-| `npm run dev`        | Inicia o Expo Go no Android.                     |
-| `npm run quality`    | Roda Prettier, ESLint e testes.                  |
-| `npm run check`      | Executa o Expo Doctor.                           |
-| `npm run build:apk`  | Gera APK ARM64 de teste pelo EAS.                |
-| `npm run build:play` | Gera AAB para a Play Store.                      |
+| Comando               | Uso                                                               |
+| --------------------- | ----------------------------------------------------------------- |
+| `npm start`           | Compila e abre no Android local.                                  |
+| `npm run device`      | Instala e abre em um aparelho Android conectado.                  |
+| `npm run dev`         | Inicia o Expo Go no Android.                                      |
+| `npm run quality`     | Roda Prettier, ESLint e testes.                                   |
+| `npm run check`       | Executa o Expo Doctor.                                            |
+| `npm run build:local` | Gera APK ARM64 local de desenvolvimento, sem consumir cota EAS.   |
+| `npm run build:apk`   | Gera APK oficial interno assinado pelo EAS; use só para releases. |
+| `npm run build:play`  | Terceira opção reservada para a Play Store; bloqueada por padrão. |
+
+Para evitar consumir a cota de builds, valide mudanças com `npm start` ou `npm run build:local`.
+O caminho de Play Store permanece configurado, porém não executa sem confirmação explícita após o
+registro da conta. Veja [PLAYSTORE.md](PLAYSTORE.md).
 
 ## Contribuir
 

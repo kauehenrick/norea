@@ -18,10 +18,11 @@
     "test:watch": "jest --watch",
     "test:coverage": "jest --runInBand --coverage",
     "quality": "npm run format:check && npm run lint && npm run test:coverage",
+    "build:local": "NOREA_APP_VARIANT=development npx expo prebuild --platform android --no-install && cd android && ORG_GRADLE_PROJECT_reactNativeArchitectures=arm64-v8a ./gradlew :app:assembleRelease",
     "build:apk": "npx eas-cli@latest build --platform android --profile preview",
     "build:preview": "npx eas-cli@latest build --platform android --profile preview",
-    "build:play": "npx eas-cli@latest build --platform android --profile production",
-    "submit:play": "npx eas-cli@latest submit --platform android --profile production",
+    "build:play": "node scripts/play-store.js build",
+    "submit:play": "node scripts/play-store.js submit",
     "perf:launch:android": "adb shell am force-stop com.kaue.norea.dev && adb shell am start -W -n com.kaue.norea.dev/.MainActivity"
   },
   "dependencies": {

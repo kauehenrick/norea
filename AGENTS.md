@@ -93,13 +93,14 @@ Consulte `PERFORMANCE.md` para o roteiro de medição em build de produção.
 Antes de publicar, consulte `PLAYSTORE.md`. Os comandos disponíveis são:
 
 ```bash
+npm run build:local   # APK .dev local; primeira opção para validação sem quota EAS
 npm run build:preview # APK interno pelo EAS
 npm run build:apk     # Alias explícito para gerar APK instalável
-npm run build:play    # AAB de produção para a Play Store
-npm run submit:play   # Envio para a faixa interna configurada
+npm run build:play    # Terceira opção reservada, bloqueada por padrão
+npm run submit:play   # Terceira opção reservada, bloqueada por padrão
 ```
 
-Não execute builds de produção ou submissões à Play Store sem solicitação explícita do responsável pelo projeto. Antes de uma release, atualize a versão quando necessário, execute a validação completa e faça um teste manual em aparelho físico, incluindo o timer na tela bloqueada, importação/exportação e modo escuro.
+Não execute builds de produção ou submissões à Play Store sem solicitação explícita do responsável pelo projeto. Os comandos da terceira opção exigem `NOREA_ENABLE_PLAY_STORE=1`, após a conta Play Console estar registrada e verificada. Antes de uma release, atualize a versão quando necessário, execute a validação completa e faça um teste manual em aparelho físico, incluindo o timer na tela bloqueada, importação/exportação e modo escuro.
 
 ## Checklist de entrega
 
