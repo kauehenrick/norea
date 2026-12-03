@@ -27,8 +27,12 @@ Backups aceitam até 8 MB e 50 mil sessões. O arquivo deve ter a versão suport
 
 `plugins/withNoreaPrivacy.js` concentra ajustes gerados pelo Expo: privacidade Android, compatibilidade de páginas de 16 KB, otimização de release e atalho de foco. Não edite `android/` manualmente; ele é regenerado pelo Prebuild.
 
+O release usa R8 e remoção de recursos para reduzir o APK. O Notifee embute Room/WorkManager, que instanciam classes `*_Impl` por reflexão; as regras `-keep` adicionadas pelo plugin em `proguard-rules.pro` as preservam. Ao atualizar o Notifee, valide no aparelho os fluxos pausar, continuar e finalizar da notificação.
+
 ## Decisões de manutenção
 
-- `App.js` reúne a interface atual; regras puras devem ficar em `src/utils/` e receber testes.
-- Serviços nativos e de armazenamento devem ficar em `src/services/` quando crescerem além da tela principal.
+- O app é escrito em TypeScript estrito; `npm run typecheck` faz parte de `npm run quality`.
+- `App.tsx` mantém o estado do timer e orquestra as telas; telas ficam em `src/screens/` e componentes em `src/components/`.
+- Regras puras ficam em `src/utils/` e recebem testes; a validação de backups (entrada não confiável) fica em `src/utils/sanitize.ts`.
+- Acesso a SQLite, SecureStore e AsyncStorage fica em `src/storage/`; integrações nativas e de arquivos em `src/services/`.
 - Toda mudança precisa preservar modo offline, áreas seguras e a navegação flutuante.

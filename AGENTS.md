@@ -14,12 +14,20 @@ Este repositório contém o Norea, um app React Native/Expo de Pomodoro minimali
 ## Estrutura relevante
 
 ```text
-App.js                         Interface principal, timer, navegação e estado da aplicação
-index.js                       Entrada para ações da notificação em segundo plano
-src/services/lockScreenTimer.js Integração de notificação e tela bloqueada Android
-src/utils/                     Regras puras de datas, períodos e timer; manter cobertas por testes
-src/i18n/translations.js       Textos em pt, en e es
-src/theme/tokens.js            Tokens semânticos de cor, espaçamento e raio
+App.tsx                        Estado do timer/configurações e orquestração das telas
+index.ts                       Entrada para ações da notificação em segundo plano
+src/screens/                   Telas Timer, Progresso e Perfil
+src/components/                Componentes reutilizáveis, modais e barra de navegação
+src/hooks/                     useProgress (histórico/período) e useScreenTransition
+src/storage/                   SQLite (database.ts) e SecureStore/AsyncStorage (preferences.ts)
+src/services/lockScreenTimer.ts Integração de notificação e tela bloqueada Android
+src/services/backup.ts         Exportação/importação de arquivos de backup
+src/utils/                     Regras puras de datas, períodos, timer e validação; manter cobertas por testes
+src/types/                     Tipos compartilhados (Session, Settings, TimerSnapshot...)
+src/constants.ts               Chaves de armazenamento, padrões e limites
+src/i18n/translations.ts       Textos em pt, en e es (en/es tipados contra pt)
+src/theme/tokens.ts            Tokens semânticos de cor, espaçamento e raio
+src/theme/styles.ts            Estilos derivados dos tokens
 plugins/withNoreaPrivacy.js    Configuração nativa de privacidade Android
 docs/ARCHITECTURE.md           Limites de dados e decisões de escala
 CONTRIBUTING.md                Processo para contribuições externas
@@ -31,8 +39,8 @@ eas.json                       Perfis EAS de preview e produção
 ## Regras de implementação
 
 1. Preserve a filosofia local-first: nenhuma mudança deve depender de rede para timer, histórico, backup ou configurações.
-2. Use apenas tokens de `src/theme/tokens.js` para novas cores, espaçamentos e raios. Adicione tokens semânticos em vez de valores soltos repetidos.
-3. Toda nova string visível deve ser adicionada aos três idiomas (`pt`, `en`, `es`) em `src/i18n/translations.js`.
+2. Use apenas tokens de `src/theme/tokens.ts` para novas cores, espaçamentos e raios. Adicione tokens semânticos em vez de valores soltos repetidos.
+3. Toda nova string visível deve ser adicionada aos três idiomas (`pt`, `en`, `es`) em `src/i18n/translations.ts`; o TypeScript acusa chaves ausentes em en/es.
 4. Preserve áreas seguras e a barra de navegação flutuante. Elementos interativos não devem ficar atrás de notch, barra do sistema ou navegação Android.
 5. Não atualize o histórico, SQLite ou telas inativas a cada segundo do cronômetro. Prefira estado derivado, `memo`/`useMemo` e componentes isolados quando necessário.
 6. Não grave em SecureStore a cada tick. Persista apenas transições relevantes (início, pausa, retomada, finalização) e recupere o tempo pelo timestamp.
@@ -43,7 +51,7 @@ eas.json                       Perfis EAS de preview e produção
 
 ## Estilo e formatação
 
-- JavaScript com aspas simples, vírgula final e largura de 100 colunas, conforme `.prettierrc.json`.
+- TypeScript estrito (`npm run typecheck`), com aspas simples, vírgula final e largura de 100 colunas, conforme `.prettierrc.json`.
 - Use componentes funcionais e hooks React.
 - Evite dependências novas sem necessidade clara; elas aumentam tamanho de bundle e risco de manutenção.
 - Evite mudanças manuais em `android/`: ele é gerado pelo Expo Prebuild e ignorado. Prefira `app.json` ou um config plugin em `plugins/`.
@@ -51,7 +59,7 @@ eas.json                       Perfis EAS de preview e produção
 
 ## Testes
 
-Adicione ou atualize testes em `src/**/*.test.js` sempre que mudar regras de negócio, formatação, traduções ou tokens. Para componentes novos, use `@testing-library/react-native`.
+Adicione ou atualize testes em `src/**/*.test.ts(x)` sempre que mudar regras de negócio, formatação, traduções ou tokens. Para componentes novos, use `@testing-library/react-native`.
 
 Execute antes de concluir qualquer mudança:
 
@@ -69,7 +77,7 @@ npm run quality
 npm run check
 ```
 
-`npm run quality` executa Prettier, ESLint sem avisos e testes Jest com cobertura. Não reduza regras de lint nem ignore testes para mascarar falhas; corrija a causa.
+`npm run quality` executa Prettier, ESLint sem avisos, `tsc --noEmit` e testes Jest com cobertura. Não reduza regras de lint nem ignore testes para mascarar falhas; corrija a causa.
 
 ## Execução local
 

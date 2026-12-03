@@ -64,18 +64,23 @@ npm run quality
 npm run check
 ```
 
-`quality` verifica formatação, lint e testes. Novas regras de negócio precisam de testes correspondentes.
+`quality` verifica formatação, lint, tipos (TypeScript) e testes. Novas regras de negócio precisam de testes correspondentes.
 
 ## Arquitetura
 
 ```text
-App.js                    telas, navegação e timer
-index.js                  ações da notificação em segundo plano
+App.tsx                   estado do app, timer e orquestração das telas
+index.ts                  ações da notificação em segundo plano
 src/
+  components/             componentes reutilizáveis e modais
+  hooks/                  progresso/histórico e transição de telas
   i18n/                   idiomas
-  services/               tela bloqueada e integração Android
-  theme/                  tokens visuais semânticos
-  utils/                  datas, duração, períodos e regras puras
+  screens/                telas Timer, Progresso e Perfil
+  services/               tela bloqueada e arquivos de backup
+  storage/                SQLite, preferências e timer ativo
+  theme/                  tokens visuais e estilos
+  types/                  tipos compartilhados
+  utils/                  datas, períodos, validação e regras puras
 assets/brand/             marca Norea
 plugins/                  configuração nativa gerenciada pelo Expo
 scripts/                  geração de assets locais

@@ -7,16 +7,6 @@ module.exports = defineConfig([
   expoConfig,
   prettierRecommended,
   {
-    files: ['**/*.test.js'],
-    languageOptions: {
-      globals: {
-        describe: 'readonly',
-        expect: 'readonly',
-        test: 'readonly',
-      },
-    },
-  },
-  {
     rules: {
       'prettier/prettier': 'error',
       'react-hooks/exhaustive-deps': 'warn',

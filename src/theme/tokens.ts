@@ -18,7 +18,7 @@ export const lightColors = {
   shadow: '#20263A',
 };
 
-export const darkColors = {
+export const darkColors: ColorTokens = {
   background: '#12141B',
   surface: '#1D202A',
   surfaceMuted: '#282C38',
@@ -37,6 +37,8 @@ export const darkColors = {
   disabled: '#515867',
   shadow: '#000000',
 };
+
+export type ColorTokens = typeof lightColors;
 
 export const spacing = { xs: 4, sm: 8, md: 16, lg: 24, xl: 32, xxl: 40 };
 export const radius = { sm: 10, md: 16, lg: 24, pill: 999 };

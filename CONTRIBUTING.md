@@ -24,12 +24,12 @@ npm run check
 
 ## Convenções
 
-- Use componentes funcionais, hooks e JavaScript formatado pelo Prettier.
-- Use os tokens em `src/theme/tokens.js`; não repita cores, raios ou espaçamentos soltos.
+- Use componentes funcionais, hooks e TypeScript estrito formatado pelo Prettier.
+- Use os tokens em `src/theme/tokens.ts`; não repita cores, raios ou espaçamentos soltos.
 - Adicione textos visíveis em Português, English e Español.
 - Mantenha o timer local-first. Não grave no SQLite ou SecureStore a cada segundo.
 - Trate backups como entrada não confiável e valide formato, versão, limites e tipos antes de persistir.
-- Inclua testes em `src/**/*.test.js` ao mudar regras de negócio, datas, traduções ou tokens.
+- Inclua testes em `src/**/*.test.ts(x)` ao mudar regras de negócio, datas, traduções ou tokens.
 
 ## Pull requests
 

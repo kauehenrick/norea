@@ -1,8 +1,17 @@
-import { darkColors, lightColors, radius, spacing } from './tokens';
+import { type ColorTokens, darkColors, lightColors, radius, spacing } from './tokens';
 
 describe('design tokens', () => {
   test('keeps semantic colors available in both themes', () => {
-    ['background', 'surface', 'textPrimary', 'primary', 'success', 'danger'].forEach((key) => {
+    (
+      [
+        'background',
+        'surface',
+        'textPrimary',
+        'primary',
+        'success',
+        'danger',
+      ] as (keyof ColorTokens)[]
+    ).forEach((key) => {
       expect(lightColors[key]).toMatch(/^#/);
       expect(darkColors[key]).toMatch(/^#/);
     });

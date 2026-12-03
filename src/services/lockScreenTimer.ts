@@ -1,13 +1,25 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import notifee, { AndroidImportance } from '@notifee/react-native';
 import { Platform } from 'react-native';
+import type { TimerSnapshot } from '../types';
 
 const CHANNEL_ID = 'norea-focus';
 const NOTIFICATION_ID = 'norea-active-focus';
 const COMMAND_KEY = '@norea/lock-screen-command';
 const STATE_KEY = '@norea/lock-screen-state';
 
-export const lockActions = { pause: 'pause', play: 'play', finish: 'finish' };
+export const lockActions = { pause: 'pause', play: 'play', finish: 'finish' } as const;
+export type LockAction = (typeof lockActions)[keyof typeof lockActions];
+
+type LockScreenStatus = TimerSnapshot['status'] | 'finished';
+type LockScreenState = Omit<TimerSnapshot, 'status'> & {
+  status: LockScreenStatus;
+  savedAt: number;
+};
+export type LockScreenCommand = Partial<LockScreenState> & { type?: unknown };
+
+export const isLockAction = (value: unknown): value is LockAction =>
+  Object.values(lockActions).includes(value as LockAction);
 
 async function ensureChannel() {
   return notifee.createChannel({
@@ -18,7 +30,13 @@ async function ensureChannel() {
   });
 }
 
-export async function showLockScreenTimer({ remaining, status, task, timerMode = 'focus' }) {
+export async function showLockScreenTimer({
+  remaining,
+  status,
+  task,
+  timerMode = 'focus',
+}: Pick<LockScreenState, 'remaining' | 'status' | 'task'> &
+  Partial<Pick<LockScreenState, 'timerMode'>>) {
   if (Platform.OS !== 'android') return;
   const permission = await notifee.requestPermission();
   if (permission.authorizationStatus < 1) return;
@@ -64,7 +82,7 @@ export async function saveLockScreenTimer({
   focusMinutes,
   timerMode = 'focus',
   completedFocusCount = 0,
-}) {
+}: TimerSnapshot) {
   if (Platform.OS !== 'android' || status === 'idle') return;
   await AsyncStorage.setItem(
     STATE_KEY,
@@ -80,9 +98,9 @@ export async function saveLockScreenTimer({
   );
 }
 
-export async function handleLockScreenAction(actionId) {
-  if (Platform.OS !== 'android' || !Object.values(lockActions).includes(actionId)) return;
-  let saved;
+export async function handleLockScreenAction(actionId: string | undefined) {
+  if (Platform.OS !== 'android' || !isLockAction(actionId)) return;
+  let saved: LockScreenState | null;
   try {
     saved = JSON.parse((await AsyncStorage.getItem(STATE_KEY)) || 'null');
   } catch {
@@ -92,7 +110,7 @@ export async function handleLockScreenAction(actionId) {
   const elapsed =
     saved.status === 'running' ? Math.max(0, Math.floor((Date.now() - saved.savedAt) / 1000)) : 0;
   const remaining = Math.max(0, saved.remaining - elapsed);
-  const next =
+  const next: LockScreenState =
     actionId === lockActions.pause
       ? { ...saved, remaining, status: 'paused', savedAt: Date.now() }
       : actionId === lockActions.play
@@ -106,7 +124,7 @@ export async function handleLockScreenAction(actionId) {
   else await showLockScreenTimer(next);
 }
 
-export async function consumeLockScreenCommand() {
+export async function consumeLockScreenCommand(): Promise<LockScreenCommand | null> {
   const raw = await AsyncStorage.getItem(COMMAND_KEY);
   if (raw) await AsyncStorage.removeItem(COMMAND_KEY);
   try {

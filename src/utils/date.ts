@@ -1,28 +1,30 @@
-export const dayKey = (date) =>
-  `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(
-    date.getDate(),
-  ).padStart(2, '0')}`;
+import type { PeriodMode } from '../types';
 
-export const monthKey = (date) =>
-  `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}`;
+const pad = (value: number) => String(value).padStart(2, '0');
 
-export const formatTime = (seconds) =>
-  `${String(Math.floor(seconds / 60)).padStart(2, '0')}:${String(seconds % 60).padStart(2, '0')}`;
+export const dayKey = (date: Date) =>
+  `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
 
-export const formatDuration = (seconds) => {
+export const monthKey = (date: Date) => `${date.getFullYear()}-${pad(date.getMonth() + 1)}`;
+
+export const formatTime = (seconds: number) =>
+  `${pad(Math.floor(seconds / 60))}:${pad(seconds % 60)}`;
+
+export const formatDuration = (seconds: unknown) => {
   const totalSeconds = Number.isFinite(Number(seconds))
     ? Math.max(0, Math.floor(Number(seconds)))
     : 0;
   const hours = Math.floor(totalSeconds / 3600);
   const minutes = Math.floor((totalSeconds % 3600) / 60);
   const remainingSeconds = totalSeconds % 60;
+
   if (!hours && !minutes) return `${remainingSeconds}s`;
   return hours
     ? `${hours}h ${minutes}min ${remainingSeconds}s`
     : `${minutes}min ${remainingSeconds}s`;
 };
 
-export const capitalizeMonth = (formatter, date, locale) =>
+export const capitalizeMonth = (formatter: Intl.DateTimeFormat, date: Date, locale: string) =>
   formatter
     .formatToParts(date)
     .map((part) =>
@@ -32,14 +34,14 @@ export const capitalizeMonth = (formatter, date, locale) =>
     )
     .join('');
 
-export const sessionLabel = (date, locale) =>
+export const sessionLabel = (date: Date, locale: string) =>
   capitalizeMonth(
     new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeStyle: 'short' }),
     date,
     locale,
   );
 
-export const periodLabel = (date, mode, locale) =>
+export const periodLabel = (date: Date, mode: PeriodMode, locale: string) =>
   capitalizeMonth(
     new Intl.DateTimeFormat(
       locale,

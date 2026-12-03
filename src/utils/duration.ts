@@ -1,4 +1,4 @@
-export const parsePomodoroMinutes = (value) => {
+export const parsePomodoroMinutes = (value: unknown) => {
   const normalized = String(value ?? '').trim();
   if (!/^\d+$/.test(normalized)) return null;
 

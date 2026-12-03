@@ -6,6 +6,16 @@ const {
 const fs = require('fs');
 const path = require('path');
 
+const PROGUARD_MARKER = '# norea: keep rules';
+// O WorkManager/Room embutidos no Notifee instanciam `*_Impl` por nome em runtime; sem estas
+// regras o R8 os remove e o app fecha ao iniciar.
+const PROGUARD_RULES = `
+${PROGUARD_MARKER}
+-keep class * extends androidx.room.RoomDatabase { <init>(); }
+-keep class androidx.work.** { *; }
+-keep class app.notifee.core.** { *; }
+`;
+
 function setGradleProperty(properties, key, value) {
   const property = properties.find((item) => item.key === key);
   if (property) {
@@ -37,14 +47,17 @@ module.exports = function withNoreaPrivacy(config) {
     return nextConfig;
   });
   config = withGradleProperties(config, (nextConfig) => {
-    // O WorkManager interno do Notifee instancia seu banco por nome em runtime.
-    // O R8 remove essa implementação no APK release e impede o app de iniciar.
-    setGradleProperty(nextConfig.modResults, 'android.enableMinifyInReleaseBuilds', 'false');
+    // R8 + remoção de recursos reduzem o APK; as regras em PROGUARD_RULES mantêm o que o Notifee
+    // carrega por reflexão.
+    setGradleProperty(nextConfig.modResults, 'android.enableMinifyInReleaseBuilds', 'true');
     setGradleProperty(
       nextConfig.modResults,
       'android.enableShrinkResourcesInReleaseBuilds',
-      'false',
+      'true',
     );
+    // O app só usa PNG; dispensa os decodificadores nativos de GIF e WebP do Fresco.
+    setGradleProperty(nextConfig.modResults, 'expo.gif.enabled', 'false');
+    setGradleProperty(nextConfig.modResults, 'expo.webp.enabled', 'false');
 
     // Mantém a instalação compatível com aparelhos Android de página de 16 KB.
     setGradleProperty(nextConfig.modResults, 'expo.useLegacyPackaging', 'true');
@@ -53,6 +66,13 @@ module.exports = function withNoreaPrivacy(config) {
   return withDangerousMod(config, [
     'android',
     async (nextConfig) => {
+      const proguardFile = path.join(
+        nextConfig.modRequest.platformProjectRoot,
+        'app/proguard-rules.pro',
+      );
+      const proguard = fs.existsSync(proguardFile) ? fs.readFileSync(proguardFile, 'utf8') : '';
+      if (!proguard.includes(PROGUARD_MARKER)) fs.appendFileSync(proguardFile, PROGUARD_RULES);
+
       const resourcesDirectory = path.join(
         nextConfig.modRequest.platformProjectRoot,
         'app/src/main/res',
