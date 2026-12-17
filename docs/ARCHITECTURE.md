@@ -29,6 +29,14 @@ Backups aceitam até 8 MB e 50 mil sessões. O arquivo deve ter a versão suport
 
 O release usa R8 e remoção de recursos para reduzir o APK. O Notifee embute Room/WorkManager, que instanciam classes `*_Impl` por reflexão; as regras `-keep` adicionadas pelo plugin em `proguard-rules.pro` as preservam. Ao atualizar o Notifee, valide no aparelho os fluxos pausar, continuar e finalizar da notificação.
 
+Com a tela desligada o Android suspende o JavaScript, então o timer não depende de ticks:
+
+- o tempo restante é calculado pelo relógio (`endsAt`) e recalculado ao voltar ao app;
+- o fim do foco e o da pausa são agendados como alarmes exatos (`USE_EXACT_ALARM`) via Notifee, que tocam mesmo em Doze ou com o app fechado; pausar ou finalizar os cancela;
+- ao reabrir, a sessão é registrada no horário real de término e a pausa é descontada do tempo já decorrido.
+
+As ações da notificação rodam em segundo plano sem Activity, por isso `showLockScreenTimer` só pede permissão de notificação com o app em primeiro plano.
+
 ## Decisões de manutenção
 
 - O app é escrito em TypeScript estrito; `npm run typecheck` faz parte de `npm run quality`.

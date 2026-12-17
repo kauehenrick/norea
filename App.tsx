@@ -98,6 +98,8 @@ function AppContent() {
   const [selectedSession, setSelectedSession] = useState<Session | null>(null);
   const isTransitioningTimer = useRef(false);
   const remainingRef = useRef(remaining);
+  // When the running phase reached zero; the next phase is timed from it, not from when JS resumed.
+  const endedAtRef = useRef<number | null>(null);
   const summaryCardRef = useRef<ViewShotRef>(null);
 
   const progress = useProgress();
@@ -145,12 +147,12 @@ function AppContent() {
   }, []);
 
   const recordSession = useCallback(
-    async (taskName: string, duration: number, breakMode?: TimerMode) => {
+    async (taskName: string, duration: number, breakMode?: TimerMode, completedAt = Date.now()) => {
       await insertSession({
         id: createSessionId(),
         task: taskName.trim() || t.defaultTask,
         duration,
-        completedAt: new Date().toISOString(),
+        completedAt: new Date(completedAt).toISOString(),
         shortBreaks: breakMode === TIMER_MODES.shortBreak ? 1 : 0,
         longBreaks: breakMode === TIMER_MODES.longBreak ? 1 : 0,
       });
@@ -188,6 +190,7 @@ function AppContent() {
         setCompletedFocusCount(activeTimer.completedFocusCount);
         setRemaining(activeTimer.remaining);
         setStatus(activeTimer.status);
+        endedAtRef.current = activeTimer.endedAt ?? null;
       } else setRemaining(savedSettings.focusMinutes * 60);
     };
     load()
@@ -200,26 +203,32 @@ function AppContent() {
     reloadProgress().catch(() => Alert.alert(translations.pt.loadError));
   }, [isReady, reloadProgress]);
 
-  useEffect(() => {
-    if (status !== 'running') return undefined;
-    const timer = setInterval(
-      () =>
-        setRemaining((value) => {
-          if (value <= 1) {
-            clearInterval(timer);
-            setStatus('paused');
-            return 0;
-          }
-          return value - 1;
-        }),
-      1000,
-    );
-    return () => clearInterval(timer);
-  }, [status]);
-
+  // Declared before the ticking effect so it already sees the remaining time of a phase just started.
   useEffect(() => {
     remainingRef.current = remaining;
   }, [remaining]);
+
+  // Counts against the wall clock: Android suspends JS timers with the screen off or in background.
+  useEffect(() => {
+    if (status !== 'running') return undefined;
+    const endsAt = Date.now() + remainingRef.current * 1000;
+    const tick = () => {
+      const next = Math.max(0, Math.ceil((endsAt - Date.now()) / 1000));
+      setRemaining(next);
+      if (next === 0) {
+        endedAtRef.current = endsAt;
+        setStatus('paused');
+      }
+    };
+    const timer = setInterval(tick, 1000);
+    const subscription = AppState.addEventListener('change', (state) => {
+      if (state === 'active') tick();
+    });
+    return () => {
+      clearInterval(timer);
+      subscription.remove();
+    };
+  }, [status]);
 
   // Persist only on timer transitions, never per tick; the remaining time is recovered from savedAt.
   useEffect(() => {
@@ -237,11 +246,39 @@ function AppContent() {
       timerMode,
       completedFocusCount,
     };
+    const breakMode = nextBreakMode(completedFocusCount + 1, longBreakInterval);
+    const breakSeconds =
+      (breakMode === TIMER_MODES.longBreak ? longBreakMinutes : shortBreakMinutes) * 60;
+    const breakDone = {
+      title: t.breakDoneTitle,
+      body: t.breakDoneBody,
+      afterEnd: 0,
+      vibrate: vibrateOnFinish,
+    };
+    const alerts =
+      timerMode === TIMER_MODES.focus
+        ? [
+            { ...breakDone, title: t.focusDoneTitle, body: t.focusDoneBody },
+            { ...breakDone, afterEnd: breakSeconds },
+          ]
+        : [breakDone];
     saveActiveTimer(snapshot).catch(() => {});
-    saveLockScreenTimer(snapshot).catch(() => {});
+    saveLockScreenTimer({ ...snapshot, alerts }).catch(() => {});
     // The Android chronometer updates natively; re-displaying its notification every second is unnecessary.
-    showLockScreenTimer(snapshot).catch(() => {});
-  }, [completedFocusCount, focusMinutes, isReady, status, task, timerMode]);
+    showLockScreenTimer({ ...snapshot, alerts }).catch(() => {});
+  }, [
+    completedFocusCount,
+    focusMinutes,
+    isReady,
+    longBreakInterval,
+    longBreakMinutes,
+    shortBreakMinutes,
+    status,
+    t,
+    task,
+    timerMode,
+    vibrateOnFinish,
+  ]);
 
   useEffect(() => {
     if (!isReady || status !== 'paused' || remaining !== 0 || isTransitioningTimer.current) return;
@@ -256,14 +293,21 @@ function AppContent() {
 
       const nextCount = completedFocusCount + 1;
       const breakMode = nextBreakMode(nextCount, longBreakInterval);
+      const endedAt = Math.min(endedAtRef.current ?? Date.now(), Date.now());
+      const breakSeconds =
+        (breakMode === TIMER_MODES.longBreak ? longBreakMinutes : shortBreakMinutes) * 60;
+      // The break started when the focus ended, even if the app only noticed it later.
+      const breakRemaining = breakSeconds - Math.floor((Date.now() - endedAt) / 1000);
       try {
-        await recordSession(task, focusSeconds, breakMode);
+        await recordSession(task, focusSeconds, breakMode, endedAt);
         if (vibrateOnFinish) Vibration.vibrate(180);
         setCompletedFocusCount(nextCount);
+        if (breakRemaining <= 0) {
+          resetTimer(focusSeconds);
+          return;
+        }
         setTimerMode(breakMode);
-        setRemaining(
-          (breakMode === TIMER_MODES.longBreak ? longBreakMinutes : shortBreakMinutes) * 60,
-        );
+        setRemaining(breakRemaining);
         setStatus('running');
       } catch {
         Alert.alert(t.finishErrorTitle, t.finishErrorText);
@@ -555,11 +599,16 @@ function AppContent() {
       Number.isInteger(command.completedFocusCount) && (command.completedFocusCount as number) >= 0
         ? (command.completedFocusCount as number)
         : 0;
+    // "Play" kept running after the tap; the app may only read the command much later.
+    const elapsedSincePlay =
+      command.type === lockActions.play && Number.isFinite(command.savedAt)
+        ? Math.max(0, Math.floor((Date.now() - (command.savedAt as number)) / 1000))
+        : 0;
     const commandRemaining = Math.max(
       0,
-      Number.isInteger(command.remaining)
+      (Number.isInteger(command.remaining)
         ? (command.remaining as number)
-        : commandFocusMinutes * 60,
+        : commandFocusMinutes * 60) - elapsedSincePlay,
     );
     const commandTask = typeof command.task === 'string' ? command.task : '';
     setSettings((current) => ({ ...current, focusMinutes: commandFocusMinutes }));

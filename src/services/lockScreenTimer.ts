@@ -1,10 +1,18 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import notifee, { AndroidImportance } from '@notifee/react-native';
-import { Platform } from 'react-native';
+import notifee, {
+  AlarmType,
+  AndroidImportance,
+  AndroidNotificationSetting,
+  TriggerType,
+} from '@notifee/react-native';
+import { AppState, Platform } from 'react-native';
 import type { TimerSnapshot } from '../types';
 
 const CHANNEL_ID = 'norea-focus';
+const ALERT_CHANNEL_ID = 'norea-alert';
+const QUIET_ALERT_CHANNEL_ID = 'norea-alert-quiet';
 const NOTIFICATION_ID = 'norea-active-focus';
+const ALERT_IDS = ['norea-alert-0', 'norea-alert-1'];
 const COMMAND_KEY = '@norea/lock-screen-command';
 const STATE_KEY = '@norea/lock-screen-state';
 
@@ -12,9 +20,18 @@ export const lockActions = { pause: 'pause', play: 'play', finish: 'finish' } as
 export type LockAction = (typeof lockActions)[keyof typeof lockActions];
 
 type LockScreenStatus = TimerSnapshot['status'] | 'finished';
+/** Fired by the system when a phase ends, even with the screen off or the app killed. */
+export type TimerAlert = {
+  title: string;
+  body: string;
+  /** Seconds after the current phase ends (0 = its end; the break length = the break's end). */
+  afterEnd: number;
+  vibrate: boolean;
+};
 type LockScreenState = Omit<TimerSnapshot, 'status'> & {
   status: LockScreenStatus;
   savedAt: number;
+  alerts?: TimerAlert[];
 };
 export type LockScreenCommand = Partial<LockScreenState> & { type?: unknown };
 
@@ -30,15 +47,69 @@ async function ensureChannel() {
   });
 }
 
+const cancelAlerts = () => Promise.all(ALERT_IDS.map((id) => notifee.cancelNotification(id)));
+
+async function scheduleAlerts(remaining: number, alerts: TimerAlert[]) {
+  const settings = await notifee.getNotificationSettings();
+  // Exact alarms keep their time in Doze; without the permission the system may delay the alert.
+  const type =
+    settings.android.alarm === AndroidNotificationSetting.ENABLED
+      ? AlarmType.SET_EXACT_AND_ALLOW_WHILE_IDLE
+      : AlarmType.SET_AND_ALLOW_WHILE_IDLE;
+  await Promise.all(
+    alerts.slice(0, ALERT_IDS.length).map(async (alert, index) => {
+      const channelId = await notifee.createChannel(
+        alert.vibrate
+          ? {
+              id: ALERT_CHANNEL_ID,
+              name: 'Fim da sessão',
+              importance: AndroidImportance.HIGH,
+              vibration: true,
+            }
+          : {
+              id: QUIET_ALERT_CHANNEL_ID,
+              name: 'Fim da sessão (sem vibração)',
+              importance: AndroidImportance.HIGH,
+              vibration: false,
+            },
+      );
+      return notifee.createTriggerNotification(
+        {
+          id: ALERT_IDS[index],
+          title: alert.title,
+          body: alert.body,
+          android: {
+            channelId,
+            smallIcon: 'ic_launcher',
+            color: '#4F46E5',
+            visibility: 1,
+            pressAction: { id: 'default' },
+          },
+        },
+        {
+          type: TriggerType.TIMESTAMP,
+          timestamp: Date.now() + (remaining + alert.afterEnd) * 1000,
+          alarmManager: { type },
+        },
+      );
+    }),
+  );
+}
+
 export async function showLockScreenTimer({
   remaining,
   status,
   task,
   timerMode = 'focus',
+  alerts = [],
 }: Pick<LockScreenState, 'remaining' | 'status' | 'task'> &
-  Partial<Pick<LockScreenState, 'timerMode'>>) {
+  Partial<Pick<LockScreenState, 'timerMode' | 'alerts'>>) {
   if (Platform.OS !== 'android') return;
-  const permission = await notifee.requestPermission();
+  // requestPermission needs a foreground Activity: from the lock screen it never resolves.
+  const permission =
+    AppState.currentState === 'active'
+      ? await notifee.requestPermission()
+      : await notifee.getNotificationSettings();
   if (permission.authorizationStatus < 1) return;
   const channelId = await ensureChannel();
   const isRunning = status === 'running';
@@ -59,6 +130,8 @@ export async function showLockScreenTimer({
       showChronometer: isRunning,
       chronometerDirection: 'down',
       timestamp: isRunning ? Date.now() + remaining * 1000 : Date.now(),
+      // A countdown chronometer goes negative after zero; the end alert replaces it instead.
+      timeoutAfter: isRunning ? remaining * 1000 : undefined,
       actions: [
         {
           title: isRunning ? 'Pausar' : 'Continuar',
@@ -68,11 +141,13 @@ export async function showLockScreenTimer({
       ],
     },
   });
+  await cancelAlerts();
+  if (isRunning && remaining > 0) await scheduleAlerts(remaining, alerts);
 }
 
 export async function hideLockScreenTimer() {
   if (Platform.OS !== 'android') return;
-  await notifee.cancelNotification(NOTIFICATION_ID);
+  await Promise.all([notifee.cancelNotification(NOTIFICATION_ID), cancelAlerts()]);
 }
 
 export async function saveLockScreenTimer({
@@ -82,7 +157,8 @@ export async function saveLockScreenTimer({
   focusMinutes,
   timerMode = 'focus',
   completedFocusCount = 0,
-}: TimerSnapshot) {
+  alerts = [],
+}: TimerSnapshot & { alerts?: TimerAlert[] }) {
   if (Platform.OS !== 'android' || status === 'idle') return;
   await AsyncStorage.setItem(
     STATE_KEY,
@@ -93,6 +169,7 @@ export async function saveLockScreenTimer({
       focusMinutes,
       timerMode,
       completedFocusCount,
+      alerts,
       savedAt: Date.now(),
     }),
   );

@@ -47,6 +47,8 @@ Não use a terceira opção para testes. Ela não é necessária para instalar A
 
 5. No Play Console, complete a ficha da loja, classificação de conteúdo, formulário de segurança de dados e política de privacidade. Declare que os dados de estudo ficam no dispositivo e que o backup só é exportado manualmente pelo usuário. Faça o primeiro envio pelo teste interno.
 
+   O app declara `USE_EXACT_ALARM` para tocar o alerta de fim de foco/pausa no horário exato com a tela desligada. Na declaração de permissões de alarme do Play Console, informe que o Norea é um app de timer (Pomodoro) e que o alarme é a função principal visível ao usuário.
+
 6. Para enviar uma build aprovada pelo EAS ao teste interno:
 
    ```bash

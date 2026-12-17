@@ -41,7 +41,7 @@ export const saveActiveTimer = (snapshot: TimerSnapshot) =>
 export const clearActiveTimer = () => SecureStore.deleteItemAsync(TIMER_KEY);
 
 /** Restores an interrupted timer, recovering elapsed time from its saved timestamp. */
-export const loadActiveTimer = async (): Promise<TimerSnapshot | null> => {
+export const loadActiveTimer = async (): Promise<(TimerSnapshot & { endedAt?: number }) | null> => {
   const saved = parseJson<Record<string, unknown> | null>(
     await SecureStore.getItemAsync(TIMER_KEY),
     null,
@@ -68,6 +68,11 @@ export const loadActiveTimer = async (): Promise<TimerSnapshot | null> => {
         : 0,
     remaining,
     status: remaining > 0 && saved.status === 'running' ? 'running' : 'paused',
+    // Lets the next phase be timed from when this one actually ended while the app was closed.
+    endedAt:
+      remaining === 0 && saved.status === 'running'
+        ? savedAt + (saved.remaining as number) * 1000
+        : undefined,
   };
 };
 
